@@ -1,0 +1,105 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                   String                @id @default(uuid()) @db.Uuid
+  githubId             String                @unique
+  githubLogin          String
+  createdAt            DateTime              @default(now())
+  lastLoginAt          DateTime              @default(now())
+  sessions             OwnerSession[]
+  projects             Project[]
+  instructionTemplates InstructionTemplate[]
+}
+
+model InstructionTemplate {
+  ownerId     String   @db.Uuid
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  key         String
+  name        String?
+  description String?
+  markdown    String   @db.Text
+  revision    Int      @default(1)
+  updatedAt   DateTime @updatedAt
+
+  @@id([ownerId, key])
+}
+
+model OwnerSession {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @db.Uuid
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt            DateTime  @default(now())
+  expiresAt            DateTime
+  encryptedGitHubToken String?
+  githubTokenExpiresAt DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model LoginAttempt {
+  id           String   @id @default(uuid()) @db.Uuid
+  stateHash    String
+  codeVerifier String
+  expiresAt    DateTime
+
+  @@index([expiresAt])
+}
+
+enum ProjectStatus {
+  PENDING
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+  FAILED
+}
+
+model Project {
+  id            String        @id @default(uuid()) @db.Uuid
+  ownerId       String        @db.Uuid
+  owner         User          @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  name          String
+  repositoryUrl String?
+  instructions  String?
+  status        ProjectStatus @default(PENDING)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  tasks         Task[]
+
+  @@index([ownerId, createdAt])
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  BLOCKED
+  COMPLETED
+  FAILED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+model Task {
+  id          String       @id @default(uuid()) @db.Uuid
+  projectId   String       @db.Uuid
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  title       String
+  description String?
+  status      TaskStatus   @default(PENDING)
+  priority    TaskPriority @default(MEDIUM)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([projectId, createdAt])
+}
