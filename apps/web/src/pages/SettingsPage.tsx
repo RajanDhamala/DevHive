@@ -7,6 +7,7 @@ import { navigation } from "../dashboard/navigation";
 import { pageTitle, panel, panelLink, panelTitle, subtleButton, summaryGrid } from "../dashboard/styles";
 import { cn } from "../lib/utils";
 import { projectsKey } from "../projects/api";
+import { runnerKey } from "../runner/api";
 import { tasksKey } from "../tasks/api";
 import { templatesKey } from "../templates/api";
 import { useTheme } from "../theme";
@@ -25,6 +26,7 @@ export function SettingsPage() {
       queryClient.setQueryData(sessionKey, null);
       queryClient.removeQueries({ queryKey: contributionKey });
       queryClient.removeQueries({ queryKey: projectsKey });
+      queryClient.removeQueries({ queryKey: runnerKey });
       queryClient.removeQueries({ queryKey: tasksKey });
       queryClient.removeQueries({ queryKey: templatesKey });
     },

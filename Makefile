@@ -2,13 +2,14 @@
 
 POSTGRES_COMPOSE := docker compose --env-file apps/api/.env
 
-.PHONY: help install web api build typecheck db-up db-down db-logs db-generate db-migrate db-validate
+.PHONY: help install web api runner-helper build typecheck db-up db-down db-logs db-generate db-migrate db-validate
 
 help:
 	@printf '%s\n' \
 		'make install       Install dependencies from both app lockfiles' \
 		'make web           Run the Vite frontend' \
 		'make api           Run the Express backend' \
+		'make runner-helper Run the local Docker runner controller' \
 		'make build         Build both apps' \
 		'make typecheck     Check TypeScript in both apps' \
 		'make db-up         Start local PostgreSQL and wait for readiness' \
@@ -27,6 +28,9 @@ web:
 
 api:
 	npm --prefix apps/api run dev
+
+runner-helper:
+	npm --prefix apps/api run runner
 
 build:
 	npm --prefix apps/web run build

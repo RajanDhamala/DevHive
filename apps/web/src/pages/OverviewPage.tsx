@@ -7,6 +7,7 @@ import { emptyIcon, pageTitle, panel, panelHeading, panelIcon, panelLink, panelT
 import { WorkspacePanel } from "../dashboard/WorkspacePanel";
 import { cn } from "../lib/utils";
 import { useProjects, type Project } from "../projects/api";
+import { RunnerPanel } from "../runner/RunnerPanel";
 
 function RecentActivity() {
   return (
@@ -84,6 +85,7 @@ export function OverviewPage() {
           );
         })}
       </div>
+      <RunnerPanel ownerId={owner.id} />
       <ContributionsPanel githubId={owner.githubId} range={range} onRangeChange={setRange} />
       <div className={summaryGrid}>
         <ActiveProjects projects={projects.data} />

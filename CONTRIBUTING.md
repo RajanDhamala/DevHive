@@ -21,11 +21,18 @@ make db-migrate
 | --- | --- |
 | `make web` | Vite at `http://127.0.0.1:5173` |
 | `make api` | Express at `http://127.0.0.1:3000` |
+| `make runner-helper` | Optional host controller for the Linux runner |
 | `make db-down` | Stop local PostgreSQL and keep its volume |
 
 Start the web and API commands in separate terminals. Vite proxies `/api` to `API_PROXY_TARGET`. If you change the PostgreSQL port, update both `POSTGRES_PORT` and `DATABASE_URL`. The default Compose database is for local development.
 
 The contribution calendar uses the signed-in owner's GitHub credential. Reconnect GitHub from the dashboard if your session needs that access. `GITHUB_CONTRIBUTIONS_TOKEN` is an optional server-side override.
+
+### Runner
+
+Run `make runner-helper` as the same Unix user that runs `make api`, with access to the local Docker daemon. Set `DEVHIVE_RUNNER_SOCKET` in both terminals to override `/tmp/devhive-runner-<uid>/control.sock`. Use an absolute path in a directory owned by that user with mode `0700`.
+
+The Runner card on Overview controls the container. The `/workspace` volume keeps checkouts across restarts. Launch agents separately and check for active commands before confirming Stop or Restart.
 
 ## Verification
 

@@ -1,0 +1,18 @@
+name: devhive-runner
+
+services:
+  runner:
+    build: ./runner
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - workspace:/workspace
+    healthcheck:
+      test: ["CMD", "test", "-w", "/workspace"]
+      interval: 3s
+      timeout: 2s
+      retries: 3
+
+volumes:
+  workspace:

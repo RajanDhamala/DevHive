@@ -6,6 +6,7 @@ import { createAuthRouter } from "./auth/routes.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
 import { createContributionsRouter } from "./github/contributions.js";
 import { createProjectsRouter } from "./projects/routes.js";
+import { createRunnerRouter } from "./runner/routes.js";
 import { createTasksRouter } from "./tasks/routes.js";
 import { createTemplatesRouter } from "./templates/routes.js";
 
@@ -18,6 +19,7 @@ export function createApp(
   const app = express();
   app.disable("x-powered-by");
   app.use(cookieParser());
+  app.use("/api/runner", createRunnerRouter(db, config));
   app.use("/api/templates", createTemplatesRouter(db, config));
   app.use(express.json());
   app.use("/api/auth", createAuthRouter(db, config, authenticateGitHub));
