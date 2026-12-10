@@ -1,0 +1,11 @@
+export const panel = "min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-xs dark:shadow-black/20";
+export const panelHeading = "flex items-start justify-between gap-2.5";
+export const panelTitleGroup = "flex items-start gap-2.5";
+export const panelTitle = "text-base leading-snug font-semibold tracking-tight";
+export const panelIcon = "mt-0.5 shrink-0 text-muted-foreground";
+export const panelLink = "inline-flex items-center gap-1 whitespace-nowrap text-[13px] font-semibold text-blue-700 hover:underline dark:text-blue-300";
+export const subtleButton = "inline-flex min-h-9 w-fit items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium hover:bg-muted disabled:opacity-50";
+export const emptyIcon = "grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground";
+export const pageTitle = "text-[clamp(24px,2vw,31px)] leading-tight font-bold tracking-tight";
+export const summaryGrid = "grid gap-4 min-[590px]:grid-cols-2 min-[1101px]:grid-cols-3";
+export const summaryEmpty = "flex min-h-36 flex-col items-center justify-center gap-2.5 p-3 text-center text-[13px] text-muted-foreground";

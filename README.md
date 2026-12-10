@@ -2,17 +2,24 @@
 
 Self-hosted orchestration for AI agents to plan projects, delegate work, and run supervised workflows.
 
-The API stores projects, tasks, and reusable Markdown templates in PostgreSQL. Owner access uses GitHub OAuth.
+**React · TypeScript · Express · PostgreSQL · Docker**
 
-## Local API
+## Available today
 
-Copy `apps/api/.env.example` to `apps/api/.env` and fill in the GitHub OAuth and session settings.
+- Owner sign-in with GitHub and a contribution calendar
+- Projects linked to existing repositories and a manual task board
+- Built-in and custom Markdown templates for agent instructions
+
+**Next milestone** — a project roadmap submitted by a planner over MCP.
+
+## Run locally
+
+Copy the two `.env.example` files to `.env` and configure GitHub OAuth. See [local setup](CONTRIBUTING.md#local-setup) for the required values.
 
 ```sh
 make install
 make db-up
 make db-migrate
-make api
 ```
 
-The API listens at `http://127.0.0.1:3000` by default. Run `make help` for the available commands.
+Run `make api` and `make web` in separate terminals, then open [DevHive](http://127.0.0.1:5173).

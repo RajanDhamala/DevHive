@@ -2,14 +2,15 @@
 
 POSTGRES_COMPOSE := docker compose --env-file apps/api/.env
 
-.PHONY: help install api build typecheck db-up db-down db-logs db-generate db-migrate db-validate
+.PHONY: help install web api build typecheck db-up db-down db-logs db-generate db-migrate db-validate
 
 help:
 	@printf '%s\n' \
-		'make install       Install API dependencies' \
+		'make install       Install dependencies from both app lockfiles' \
+		'make web           Run the Vite frontend' \
 		'make api           Run the Express backend' \
-		'make build         Build the API' \
-		'make typecheck     Check API types' \
+		'make build         Build both apps' \
+		'make typecheck     Check TypeScript in both apps' \
 		'make db-up         Start local PostgreSQL and wait for readiness' \
 		'make db-down       Stop PostgreSQL and keep its data volume' \
 		'make db-logs       Follow PostgreSQL logs' \
@@ -18,15 +19,21 @@ help:
 		'make db-validate   Validate the Prisma schema'
 
 install:
+	npm --prefix apps/web ci
 	npm --prefix apps/api ci
+
+web:
+	npm --prefix apps/web run dev
 
 api:
 	npm --prefix apps/api run dev
 
 build:
+	npm --prefix apps/web run build
 	npm --prefix apps/api run build
 
 typecheck:
+	npm --prefix apps/web run typecheck
 	npm --prefix apps/api run typecheck
 
 db-up:

@@ -1,0 +1,40 @@
+# Contributing
+
+## Local setup
+
+Use Node.js 22.18+, 24 or 26, npm 10+, GNU Make, and Docker with Compose v2. Run Make commands from the repository root.
+
+```sh
+cp -n apps/web/.env.example apps/web/.env
+cp -n apps/api/.env.example apps/api/.env
+```
+
+Create a GitHub OAuth App with callback `http://127.0.0.1:5173/api/auth/github/callback`. Set `CLIENT_ID`, `CLIENT_SECRET`, `GITHUB_CALLBACK_URL`, and your numeric `GITHUB_OWNER_ID` in `apps/api/.env`. Generate `JWT_SECRET` with `openssl rand -hex 32`. [GitHub OAuth App setup](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
+
+```sh
+make install
+make db-up
+make db-migrate
+```
+
+| Command | Purpose |
+| --- | --- |
+| `make web` | Vite at `http://127.0.0.1:5173` |
+| `make api` | Express at `http://127.0.0.1:3000` |
+| `make db-down` | Stop local PostgreSQL and keep its volume |
+
+Start the web and API commands in separate terminals. Vite proxies `/api` to `API_PROXY_TARGET`. If you change the PostgreSQL port, update both `POSTGRES_PORT` and `DATABASE_URL`. The default Compose database is for local development.
+
+The contribution calendar uses the signed-in owner's GitHub credential. Reconnect GitHub from the dashboard if your session needs that access. `GITHUB_CONTRIBUTIONS_TOKEN` is an optional server-side override.
+
+## Verification
+
+```sh
+make typecheck
+make build
+make db-validate
+```
+
+Run `npm --prefix apps/api test`. Set `AUTH_TEST_DATABASE_URL` to a disposable PostgreSQL database with migrations applied for the integration tests. Include a migration with schema changes and verify concurrency-sensitive behavior against PostgreSQL.
+
+Add dependencies from the corresponding app directory and update that app's lockfile. Keep real credentials in ignored local files and document placeholder values in `.env.example`. The API pins a patched Prisma CLI dependency through an npm override. Revisit it on Prisma upgrades. [Dependency advisory](https://github.com/advisories/GHSA-7589-6fvf-x4pw)
