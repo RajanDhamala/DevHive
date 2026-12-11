@@ -11,6 +11,9 @@ export const navigation = {
   settings: { path: "/settings", label: "Settings", icon: Settings },
 } as const;
 
+export const projectDetailRoute = `${navigation.projects.path}/:projectId`;
+export const projectPath = (id: string) => `${navigation.projects.path}/${encodeURIComponent(id)}`;
+
 export const workspaceAreas = {
   projects: { title: "Active Projects", metric: "Projects", message: "Project tracking isn’t set up yet." },
   tasks: { title: "Pending Tasks", metric: "Pending Tasks", message: "Task tracking isn’t set up yet." },

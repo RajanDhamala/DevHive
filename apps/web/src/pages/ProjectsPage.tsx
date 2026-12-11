@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Folder, GitBranch, Plus } from "lucide-react";
-import { useSearchParams } from "react-router";
+import { ArrowUpRight, ChevronRight, Folder, GitBranch, Plus } from "lucide-react";
+import { Link, useSearchParams } from "react-router";
 import { useDashboard } from "../dashboard/DashboardLayout";
+import { projectPath } from "../dashboard/navigation";
 import { emptyIcon, pageTitle, panel, panelTitle, subtleButton } from "../dashboard/styles";
 import { cn } from "../lib/utils";
 import {
@@ -20,17 +21,19 @@ function ProjectRow({ project, ownerId }: { project: Project; ownerId: string })
   });
 
   return (
-    <li className="grid gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-5">
+    <li className="relative grid gap-3 px-4 py-4 hover:bg-muted/40 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-5">
       <div className="flex min-w-0 items-start gap-3">
         <span className={emptyIcon}><Folder size={19} aria-hidden="true" /></span>
         <div className="min-w-0">
-          <h3 className="font-semibold break-words">{project.name}</h3>
+          <h3 className="font-semibold break-words">
+            <Link className="after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring" to={projectPath(project.id)}>{project.name}</Link>
+          </h3>
           {project.repositoryUrl && (
             <a
               href={project.repositoryUrl}
               target="_blank"
               rel="noreferrer"
-              className="mt-1 inline-flex max-w-full items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground hover:underline"
+              className="relative z-10 mt-1 inline-flex max-w-full items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground hover:underline"
             >
               <GitBranch size={14} className="shrink-0" aria-hidden="true" />
               <span className="truncate">{project.repositoryUrl}</span>
@@ -39,7 +42,7 @@ function ProjectRow({ project, ownerId }: { project: Project; ownerId: string })
           )}
           {project.instructions && (
             <details className="mt-2 text-sm">
-              <summary className="cursor-pointer font-medium text-muted-foreground">Agent instructions</summary>
+              <summary className="relative z-10 w-fit cursor-pointer font-medium text-muted-foreground">Agent instructions</summary>
               <p className="mt-2 leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground">{project.instructions}</p>
             </details>
           )}
@@ -54,10 +57,11 @@ function ProjectRow({ project, ownerId }: { project: Project; ownerId: string })
           value={project.status}
           disabled={statusChange.isPending}
           onChange={(event) => statusChange.mutate(event.currentTarget.value as ProjectStatus)}
-          className={cn("min-h-8 min-w-29 rounded-lg px-2 text-xs font-semibold disabled:opacity-60", projectStatuses[project.status].color)}
+          className={cn("relative z-10 min-h-8 min-w-29 rounded-lg px-2 text-xs font-semibold disabled:opacity-60", projectStatuses[project.status].color)}
         >
           {Object.entries(projectStatuses).map(([value, status]) => <option key={value} value={value} className="bg-card text-foreground">{status.label}</option>)}
         </select>
+        <ChevronRight size={16} className="hidden shrink-0 text-muted-foreground sm:block" aria-hidden="true" />
         {statusChange.isError && <p role="alert" className="basis-full text-xs text-destructive">{statusChange.error.message}</p>}
       </div>
     </li>

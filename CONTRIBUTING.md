@@ -34,6 +34,8 @@ Run `make runner-helper` as the same Unix user that runs `make api`, with access
 
 The Runner card on Overview controls the container. The `/workspace` volume keeps checkouts across restarts. Launch agents separately and check for active commands before confirming Stop or Restart.
 
+New public GitHub projects queue a shallow checkout under `/workspace/projects/<project-id>`. The helper clones them when the runner is available. Use **Clone repository** for an existing project and **Retry checkout** after a failed clone. Open your agent in the workspace directory shown on the project page. Use your own checkout for private or other repositories.
+
 ## Verification
 
 ```sh

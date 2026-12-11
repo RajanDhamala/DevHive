@@ -8,10 +8,12 @@ Self-hosted orchestration for AI agents to plan projects, delegate work, and run
 
 - Owner sign-in with GitHub and a contribution calendar
 - Projects linked to existing repositories and a manual task board
+- Project pages with Markdown briefs, planner prompts, and editable roadmaps
+- Automatic public GitHub checkouts in the runner workspace
 - Built-in and custom Markdown templates for agent instructions
 - A shared Docker workspace with start, stop, and restart controls
 
-**Next milestone** — a project roadmap submitted by a planner over MCP.
+**Next milestone** — let a planner submit the roadmap over MCP.
 
 ## Run locally
 

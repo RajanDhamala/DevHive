@@ -3,12 +3,12 @@ import { lstat, mkdir, unlink } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createConnection } from "node:net";
 import { dirname, isAbsolute } from "node:path";
-import { readDockerStatus, runDockerAction } from "./docker.js";
-import { runnerActions, runnerSocketPath, type RunnerAction, type RunnerStatus } from "./protocol.js";
+import { cloneRunnerRepository, readDockerStatus, runDockerAction, watchDockerRunnerAvailability } from "./docker.js";
+import { runnerActions, runnerCheckout, runnerSocketPath, type RunnerAction, type RunnerStatus } from "./protocol.js";
 
 const transition = { start: "starting", stop: "stopping", restart: "restarting" } as const;
 
-function reply(res: ServerResponse, status: number, value: RunnerStatus | { error: string }) {
+function reply(res: ServerResponse, status: number, value: RunnerStatus | { error: string } | { ready: true }) {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   res.end(JSON.stringify(value));
 }
@@ -44,7 +44,15 @@ async function prepareSocket(path: string) {
 }
 
 let pending: RunnerAction | undefined;
+let checkoutInProgress = false;
 let lastError: string | null = null;
+const availabilityStreams = new Set<ServerResponse>();
+
+function notifyAvailability() {
+  for (const stream of availabilityStreams) {
+    if (!stream.writableNeedDrain) stream.write("available\n");
+  }
+}
 
 async function applyAction(action: RunnerAction) {
   try {
@@ -65,6 +73,7 @@ async function applyAction(action: RunnerAction) {
     console.error(`DevHive runner ${action} failed`);
   } finally {
     pending = undefined;
+    notifyAvailability();
   }
 }
 
@@ -81,9 +90,68 @@ async function sendStatus(res: ServerResponse) {
   }
 }
 
+async function readCheckoutBody(req: IncomingMessage) {
+  try {
+    const length = Number(req.headers["content-length"] ?? 0);
+    if (req.headers["transfer-encoding"] || length < 1 || length > 1024) return null;
+    let body = "";
+    req.setEncoding("utf8");
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > 1024) return null;
+    }
+    const checkout = runnerCheckout.safeParse(JSON.parse(body));
+    return checkout.success ? checkout.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function handleCheckout(req: IncomingMessage, res: ServerResponse) {
+  if (pending || checkoutInProgress) {
+    reply(res, 409, { error: "The runner is busy." });
+    return;
+  }
+  checkoutInProgress = true;
+  try {
+    const checkout = await readCheckoutBody(req);
+    if (!checkout) {
+      reply(res, 400, { error: "Invalid project checkout." });
+      return;
+    }
+    if ((await readDockerStatus()).state !== "running") {
+      reply(res, 409, { error: "The runner is not ready." });
+      return;
+    }
+    try {
+      await cloneRunnerRepository(checkout);
+    } catch {
+      reply(res, 422, { error: "The repository checkout did not complete." });
+      return;
+    }
+    reply(res, 200, { ready: true });
+  } catch {
+    reply(res, 503, { error: "Runner checkout is unavailable." });
+  } finally {
+    checkoutInProgress = false;
+    notifyAvailability();
+  }
+}
+
 function handleRequest(req: IncomingMessage, res: ServerResponse) {
   if (req.method === "GET" && req.url === "/status") {
     void sendStatus(res);
+    return;
+  }
+  if (req.method === "POST" && req.url === "/checkout") {
+    void handleCheckout(req, res);
+    return;
+  }
+  if (req.method === "GET" && req.url === "/checkout-events") {
+    res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
+    res.flushHeaders();
+    availabilityStreams.add(res);
+    res.once("close", () => availabilityStreams.delete(res));
     return;
   }
 
@@ -96,7 +164,7 @@ function handleRequest(req: IncomingMessage, res: ServerResponse) {
     reply(res, 400, { error: "Runner actions take no parameters." });
     return;
   }
-  if (pending) {
+  if (pending || checkoutInProgress) {
     reply(res, 409, { error: "Another runner action is already in progress." });
     return;
   }
@@ -113,6 +181,14 @@ await prepareSocket(socket);
 const server = createServer(handleRequest);
 server.listen(socket);
 await once(server, "listening");
+const stopWatchingDocker = watchDockerRunnerAvailability(notifyAvailability);
 console.log(`DevHive runner helper listening at ${socket}`);
-process.once("SIGINT", () => server.close());
-process.once("SIGTERM", () => server.close());
+
+function close() {
+  stopWatchingDocker();
+  for (const stream of availabilityStreams) stream.end();
+  server.close();
+}
+
+process.once("SIGINT", close);
+process.once("SIGTERM", close);

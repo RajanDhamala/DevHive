@@ -24,7 +24,7 @@ export function DashboardLayout({ owner }: { owner: Owner }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(sidebarPreference) === "true");
   const { theme, setTheme } = useTheme();
   const { pathname } = useLocation();
-  const label = Object.values(navigation).find((item) => matchPath(item.path, pathname))?.label ?? "Overview";
+  const label = Object.values(navigation).find(({ path }) => matchPath({ path, end: path !== navigation.projects.path }, pathname))?.label ?? "Overview";
   const nextTheme = theme === "dark" ? "light" : "dark";
   const ThemeIcon = theme === "dark" ? Sun : Moon;
   const SidebarIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
@@ -66,7 +66,7 @@ export function DashboardLayout({ owner }: { owner: Owner }) {
             <NavLink
               key={path}
               to={path}
-              end
+              end={path !== navigation.projects.path}
               title={collapsed ? label : undefined}
               className={cn(
                 "flex min-h-9 items-center rounded-lg text-sm font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-blue-100 aria-[current=page]:font-semibold aria-[current=page]:text-blue-700 min-[821px]:min-h-11 min-[821px]:last:mt-3 dark:aria-[current=page]:bg-[#172544] dark:aria-[current=page]:text-blue-300",

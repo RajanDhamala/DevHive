@@ -3,11 +3,12 @@ import { lazy } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { getOwner, sessionKey } from "./api";
 import { DashboardLayout } from "./dashboard/DashboardLayout";
-import { navigation, workspaceRoutes } from "./dashboard/navigation";
+import { navigation, projectDetailRoute, workspaceRoutes } from "./dashboard/navigation";
 import { LoginPage, SessionStatusPage } from "./pages/LoginPage";
 
 const OverviewPage = lazy(() => import("./pages/OverviewPage").then(({ OverviewPage }) => ({ default: OverviewPage })));
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage").then(({ ProjectsPage }) => ({ default: ProjectsPage })));
+const ProjectDetailPage = lazy(() => import("./pages/ProjectDetailPage").then(({ ProjectDetailPage }) => ({ default: ProjectDetailPage })));
 const TemplatesPage = lazy(() => import("./pages/TemplatesPage").then(({ TemplatesPage }) => ({ default: TemplatesPage })));
 const TasksPage = lazy(() => import("./pages/TasksPage").then(({ TasksPage }) => ({ default: TasksPage })));
 const WorkspacePage = lazy(() => import("./pages/WorkspacePage").then(({ WorkspacePage }) => ({ default: WorkspacePage })));
@@ -39,6 +40,7 @@ export default function App() {
       <Route element={owner ? <DashboardLayout owner={owner} /> : <Navigate to={login} replace />}>
         <Route index element={<OverviewPage />} />
         <Route path={navigation.projects.path} element={<ProjectsPage />} />
+        <Route path={projectDetailRoute} element={<ProjectDetailPage />} />
         <Route path={navigation.templates.path} element={<TemplatesPage />} />
         <Route path={navigation.tasks.path} element={<TasksPage />} />
         {workspaceRoutes.filter((area) => area !== "projects" && area !== "tasks").map((area) => (

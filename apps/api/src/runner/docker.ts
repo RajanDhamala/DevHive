@@ -1,13 +1,17 @@
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type { RunnerAction, RunnerStatus } from "./protocol.js";
+import { watchEventStream } from "./events.js";
+import type { RunnerAction, RunnerCheckout, RunnerStatus } from "./protocol.js";
 
 const runFile = promisify(execFile);
+const dockerSocket = "/var/run/docker.sock";
+const composeProject = "devhive-runner";
 const composeFile = fileURLToPath(new URL("../../../../compose.runner.yml", import.meta.url));
 const composeArgs = [
-  "--host", "unix:///var/run/docker.sock",
-  "compose", "--env-file", "/dev/null", "--file", composeFile, "--project-name", "devhive-runner",
+  "--host", `unix://${dockerSocket}`,
+  "compose", "--env-file", "/dev/null", "--file", composeFile, "--project-name", composeProject,
 ];
 const commands = {
   start: ["up", "--wait", "--wait-timeout", "30", "--no-deps"],
@@ -16,7 +20,7 @@ const commands = {
 } satisfies Record<RunnerAction, string[]>;
 
 function compose(args: readonly string[], timeout: number) {
-  return runFile("docker", [...composeArgs, ...args, "runner"], {
+  return runFile("docker", [...composeArgs, ...args], {
     cwd: fileURLToPath(new URL("../../../../", import.meta.url)),
     env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: process.env.DOCKER_CONFIG },
     timeout,
@@ -25,7 +29,7 @@ function compose(args: readonly string[], timeout: number) {
 }
 
 export async function readDockerStatus(): Promise<RunnerStatus> {
-  const { stdout } = await compose(["ps", "--all", "--format", "{{.State}}:{{.Health}}"], 4_000);
+  const { stdout } = await compose(["ps", "--all", "--format", "{{.State}}:{{.Health}}", "runner"], 4_000);
   switch (stdout.trim()) {
     case "":
     case "created:":
@@ -45,6 +49,20 @@ export async function readDockerStatus(): Promise<RunnerStatus> {
   }
 }
 
+export function watchDockerRunnerAvailability(wake: () => void) {
+  const filters = new URLSearchParams({ filters: JSON.stringify({
+    type: ["container"],
+    label: [`com.docker.compose.project=${composeProject}`, "com.docker.compose.service=runner"],
+    event: ["health_status: healthy", "unpause"],
+  }) });
+  return watchEventStream({ socketPath: dockerSocket, path: `/events?${filters}` }, wake, wake);
+}
+
 export async function runDockerAction(action: RunnerAction) {
-  await compose(commands[action], action === "start" ? 180_000 : 30_000);
+  await compose([...commands[action], "runner"], action === "start" ? 180_000 : 30_000);
+}
+
+export async function cloneRunnerRepository({ id, repositoryUrl }: RunnerCheckout) {
+  const source = await readFile(new URL("../../../../runner/checkout.cjs", import.meta.url), "utf8");
+  await compose(["exec", "-T", "runner", "node", "-e", source, id.toLowerCase(), repositoryUrl], 75_000);
 }

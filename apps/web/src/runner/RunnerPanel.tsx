@@ -1,9 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Play, RotateCw, Square, Terminal } from "lucide-react";
 import { useState } from "react";
 import { emptyIcon, panel, panelTitle, subtleButton } from "../dashboard/styles";
 import { cn } from "../lib/utils";
-import { changeRunnerState, getRunnerStatus, runnerStatusKey, type RunnerAction, type RunnerStatus } from "./api";
+import { changeRunnerState, isRunnerChanging, runnerStatusKey, useRunnerStatus, type RunnerAction, type RunnerStatus } from "./api";
 
 const states = {
   stopped: { label: "Stopped", dot: "bg-muted-foreground" },
@@ -15,30 +15,23 @@ const states = {
   unavailable: { label: "Unavailable", dot: "bg-destructive" },
 } satisfies Record<RunnerStatus["state"], { label: string; dot: string }>;
 
-function isChanging(state?: RunnerStatus["state"]) {
-  return state === "starting" || state === "stopping" || state === "restarting";
-}
-
 export function RunnerPanel({ ownerId }: { ownerId: string }) {
   const queryClient = useQueryClient();
   const key = runnerStatusKey(ownerId);
   const [confirmation, setConfirmation] = useState<"stop" | "restart">();
-  const runner = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => getRunnerStatus(signal),
-    refetchInterval: (query) => isChanging(query.state.data?.state) ? 1_000 : 10_000,
-    retry: false,
-  });
+  const runner = useRunnerStatus(ownerId);
   const operation = useMutation({
     mutationFn: changeRunnerState,
-    onMutate: () => queryClient.cancelQueries({ queryKey: key }),
-    onSuccess: (status) => queryClient.setQueryData(key, status),
-    onError: () => queryClient.invalidateQueries({ queryKey: key }),
+    onSuccess: async (status) => {
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
+      queryClient.setQueryData(key, status);
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: key, exact: true }),
   });
 
   const state = runner.isError ? "unavailable" : runner.data?.state;
   const status = state ? states[state] : { label: "Checking…", dot: "bg-muted-foreground" };
-  const busy = operation.isPending || isChanging(state);
+  const busy = operation.isPending || isRunnerChanging(state);
   const canStart = state === "stopped" && !busy;
   const canInterrupt = (state === "running" || state === "unhealthy") && !busy;
   const message = operation.error?.message ?? runner.error?.message ?? runner.data?.message;

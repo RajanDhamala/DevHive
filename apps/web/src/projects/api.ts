@@ -21,15 +21,23 @@ export type Project = {
   updatedAt: string;
 };
 
-export type NewProject = {
-  name?: string;
-  repositoryUrl: string;
-  instructions: string;
+export type ProjectDetail = Project & {
+  roadmapMarkdown: string | null;
+  roadmapRevision: number;
+  roadmapUpdatedAt: string | null;
+  checkoutStatus: "QUEUED" | "CLONING" | "READY" | "FAILED" | null;
+  canCheckout: boolean;
+  workspacePath: string | null;
 };
+
+export type NewProject = { name?: string; repositoryUrl: string; instructions: string };
 
 export const projectsKey = ["projects"] as const;
 export const projectListKey = (ownerId: string) => [...projectsKey, ownerId] as const;
+export const projectDetailKey = (ownerId: string, id: string) => [...projectListKey(ownerId), id] as const;
 const jsonHeaders = { "Content-Type": "application/json" };
+export const isTransientProjectError = (error: Error) => !(error instanceof ApiError) || error.status >= 500;
+const retryProjectRead = (attempt: number, error: Error) => attempt < 1 && isTransientProjectError(error);
 
 export function useProjects(ownerId: string) {
   return useQuery({
@@ -37,8 +45,46 @@ export function useProjects(ownerId: string) {
     queryFn: ({ signal }) => apiRequest<{ projects: Project[] }>("/api/projects", { signal }),
     select: ({ projects }) => projects,
     staleTime: 30_000,
-    retry: (attempt, error) => attempt < 1 && (!(error instanceof ApiError) || error.status >= 500),
+    retry: retryProjectRead,
   });
+}
+
+export function useProject(ownerId: string, id: string) {
+  return useQuery({
+    queryKey: projectDetailKey(ownerId, id),
+    queryFn: async ({ signal }) => {
+      const { project } = await apiRequest<{ project: ProjectDetail }>(`/api/projects/${encodeURIComponent(id)}`, { signal });
+      return project;
+    },
+    staleTime: 30_000,
+    refetchInterval: (query) => {
+      const status = query.state.data?.checkoutStatus;
+      return status === "QUEUED" || status === "CLONING" ? 2_000 : false;
+    },
+    retry: retryProjectRead,
+  });
+}
+
+export function queueProjectCheckout(id: string) {
+  return apiRequest<{ project: ProjectDetail }>(`/api/projects/${encodeURIComponent(id)}/checkout`, { method: "POST" });
+}
+
+export async function saveProjectBrief(id: string, markdown: string, expectedMarkdown: string | null) {
+  const { project } = await apiRequest<{ project: ProjectDetail }>(`/api/projects/${encodeURIComponent(id)}/brief`, {
+    method: "PATCH",
+    headers: jsonHeaders,
+    body: JSON.stringify({ markdown, expectedMarkdown }),
+  });
+  return project;
+}
+
+export async function saveProjectRoadmap(id: string, markdown: string, revision: number) {
+  const { project } = await apiRequest<{ project: ProjectDetail }>(`/api/projects/${encodeURIComponent(id)}/roadmap`, {
+    method: "PATCH",
+    headers: jsonHeaders,
+    body: JSON.stringify({ markdown, revision }),
+  });
+  return project;
 }
 
 export function createProject(project: NewProject) {

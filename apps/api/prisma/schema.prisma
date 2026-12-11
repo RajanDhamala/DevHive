@@ -61,19 +61,32 @@ enum ProjectStatus {
   FAILED
 }
 
+enum ProjectCheckoutStatus {
+  QUEUED
+  CLONING
+  READY
+  FAILED
+}
+
 model Project {
-  id            String        @id @default(uuid()) @db.Uuid
-  ownerId       String        @db.Uuid
-  owner         User          @relation(fields: [ownerId], references: [id], onDelete: Restrict)
-  name          String
-  repositoryUrl String?
-  instructions  String?
-  status        ProjectStatus @default(PENDING)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  tasks         Task[]
+  id                  String                 @id @default(uuid()) @db.Uuid
+  ownerId             String                 @db.Uuid
+  owner               User                   @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  name                String
+  repositoryUrl       String?
+  instructions        String?
+  status              ProjectStatus          @default(PENDING)
+  roadmapMarkdown     String?                @db.Text
+  roadmapRevision     Int                    @default(0)
+  roadmapUpdatedAt    DateTime?
+  checkoutStatus      ProjectCheckoutStatus?
+  checkoutAt          DateTime?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  tasks               Task[]
 
   @@index([ownerId, createdAt])
+  @@index([checkoutStatus, checkoutAt])
 }
 
 enum TaskStatus {

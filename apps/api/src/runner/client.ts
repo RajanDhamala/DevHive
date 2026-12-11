@@ -1,9 +1,10 @@
 import { request, type IncomingMessage } from "node:http";
-import { runnerError, runnerStatus, type RunnerAction, type RunnerStatus } from "./protocol.js";
+import { watchEventStream } from "./events.js";
+import { runnerError, runnerStatus, type RunnerAction, type RunnerCheckout, type RunnerStatus } from "./protocol.js";
 
 type RunnerReply = { code: 200 | 202; body: RunnerStatus } | { code: 409 | 503; body: { error: string } };
 
-async function readReply(response: IncomingMessage): Promise<RunnerReply> {
+async function readReply(response: IncomingMessage) {
   let body = "";
   response.setEncoding("utf8");
   for await (const chunk of response) {
@@ -11,27 +12,50 @@ async function readReply(response: IncomingMessage): Promise<RunnerReply> {
     if (body.length > 4096) throw new Error("Runner helper response exceeded its size limit.");
   }
   const data: unknown = JSON.parse(body);
-  const code = response.statusCode;
-  if (code === 200 || code === 202) return { code, body: runnerStatus.parse(data) };
-  if (code === 409) return { code, body: runnerError.parse(data) };
-  throw new Error("Unexpected response from the runner helper.");
+  return { code: response.statusCode, data };
+}
+
+function requestRunner(socketPath: string, action: "status" | RunnerAction | "checkout", timeout: number, body?: string) {
+  return new Promise<Awaited<ReturnType<typeof readReply>>>((resolve, reject) => {
+    const req = request({
+      socketPath,
+      path: `/${action}`,
+      method: action === "status" ? "GET" : "POST",
+      headers: body ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } : undefined,
+      signal: AbortSignal.timeout(timeout),
+    }, (res) => {
+      void readReply(res).then(resolve, reject);
+    });
+    req.once("error", reject);
+    req.end(body);
+  });
 }
 
 export async function contactRunner(socketPath: string, action: "status" | RunnerAction): Promise<RunnerReply> {
   try {
-    return await new Promise<RunnerReply>((resolve, reject) => {
-      const req = request({
-        socketPath,
-        path: `/${action}`,
-        method: action === "status" ? "GET" : "POST",
-        signal: AbortSignal.timeout(6_000),
-      }, (res) => {
-        void readReply(res).then(resolve, reject);
-      });
-      req.once("error", reject);
-      req.end();
-    });
+    const { code, data } = await requestRunner(socketPath, action, 6_000);
+    if (code === 200 || code === 202) return { code, body: runnerStatus.parse(data) };
+    if (code === 409) return { code, body: runnerError.parse(data) };
+    throw new Error("Unexpected response from the runner helper.");
   } catch {
     return { code: 503, body: { error: "Runner controls unavailable. Check the local runner helper." } };
   }
+}
+
+export function watchRunnerAvailability(socketPath: string, wake: () => void) {
+  return watchEventStream({ socketPath, path: "/checkout-events" }, wake, (line) => {
+    if (line === "available") wake();
+  });
+}
+
+export async function requestRunnerCheckout(socketPath: string, checkout: RunnerCheckout): Promise<"ready" | "queued" | "failed" | "interrupted"> {
+  try {
+    const { code } = await requestRunner(socketPath, "checkout", 85_000, JSON.stringify(checkout));
+    if (code === 200) return "ready";
+    if (code === 409) return "queued";
+    if (code === 400 || code === 422) return "failed";
+  } catch {
+    return "interrupted";
+  }
+  return "interrupted";
 }
