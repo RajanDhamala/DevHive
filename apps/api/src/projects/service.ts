@@ -55,6 +55,7 @@ const projectFields = {
   id: true,
   name: true,
   repositoryUrl: true,
+  destinationRepositoryUrl: true,
   instructions: true,
   status: true,
   createdAt: true,
@@ -67,14 +68,17 @@ const projectDetailFields = {
   roadmapRevision: true,
   roadmapUpdatedAt: true,
   checkoutStatus: true,
+  repositoryPrivate: true,
+  previousCheckoutUrl: true,
 } as const;
 
 function withWorkspacePath(project: Awaited<ReturnType<typeof findProjectDetail>>) {
   if (!project) return null;
+  const { previousCheckoutUrl, ...detail } = project;
   return {
-    ...project,
-    canCheckout: Boolean(githubCloneUrl(project.repositoryUrl)),
-    workspacePath: project.checkoutStatus === ProjectCheckoutStatus.READY ? projectWorkspacePath(project.id) : null,
+    ...detail,
+    canCheckout: Boolean(githubCloneUrl(project.repositoryUrl)) && (!project.repositoryPrivate || Boolean(previousCheckoutUrl)),
+    workspacePath: project.checkoutStatus === ProjectCheckoutStatus.READY || previousCheckoutUrl ? projectWorkspacePath(project.id) : null,
   };
 }
 
@@ -94,13 +98,18 @@ export async function getProject(db: PrismaClient, ownerId: string, id: string) 
   return withWorkspacePath(await findProjectDetail(db, ownerId, id));
 }
 
-export function createProject(db: PrismaClient, ownerId: string, input: z.output<typeof newProject>) {
+export function createProject(db: PrismaClient, ownerId: string, input: z.output<typeof newProject>, repository?: {
+  private?: boolean;
+  destinationUrl: string;
+}) {
   return db.project.create({
     data: {
       ...input,
       ownerId,
       name: input.name || repositoryName(input.repositoryUrl),
-      checkoutStatus: githubCloneUrl(input.repositoryUrl) ? ProjectCheckoutStatus.QUEUED : null,
+      destinationRepositoryUrl: repository?.destinationUrl,
+      repositoryPrivate: repository?.private,
+      checkoutStatus: !repository?.private && githubCloneUrl(input.repositoryUrl) ? ProjectCheckoutStatus.QUEUED : null,
     },
     select: projectFields,
   });

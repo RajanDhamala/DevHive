@@ -5,6 +5,7 @@ import { githubAuthenticator } from "./auth/github.js";
 import { createAuthRouter } from "./auth/routes.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
 import { createContributionsRouter } from "./github/contributions.js";
+import type { GitHubRepositories } from "./github/repositories.js";
 import { createProjectsRouter } from "./projects/routes.js";
 import { createRunnerRouter } from "./runner/routes.js";
 import { createTasksRouter } from "./tasks/routes.js";
@@ -16,6 +17,7 @@ export function createApp(
   authenticateGitHub = githubAuthenticator(config),
   contributionsToken?: string,
   wakeProjectCheckouts: () => void = () => {},
+  githubRepositories?: GitHubRepositories,
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -25,7 +27,7 @@ export function createApp(
   app.use(express.json());
   app.use("/api/auth", createAuthRouter(db, config, authenticateGitHub));
   app.use("/api/github", createContributionsRouter(db, config, contributionsToken));
-  app.use("/api/projects", createProjectsRouter(db, config, wakeProjectCheckouts));
+  app.use("/api/projects", createProjectsRouter(db, config, wakeProjectCheckouts, githubRepositories));
   app.use("/api/tasks", createTasksRouter(db, config));
 
   const handleError: ErrorRequestHandler = (_error, _req, res, _next) => {

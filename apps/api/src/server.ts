@@ -4,6 +4,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { createApp } from "./app.js";
 import { readAuthConfig } from "./auth/config.js";
 import { PrismaClient } from "./generated/prisma/client.js";
+import { createGitHubRepositories } from "./github/repositories.js";
 import { createProjectCheckoutWorker } from "./projects/checkouts.js";
 
 const envFile = new URL("../.env", import.meta.url);
@@ -17,7 +18,9 @@ const port = Number(process.env.API_PORT ?? 3000);
 const config = readAuthConfig(process.env);
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: config.databaseUrl }) });
 const checkouts = createProjectCheckoutWorker(db, config.ownerGithubId);
-const app = createApp(db, config, undefined, process.env.GITHUB_CONTRIBUTIONS_TOKEN, checkouts.wake);
+const repositoryToken = process.env.GITHUB_REPOSITORY_TOKEN?.trim();
+const githubRepositories = repositoryToken ? createGitHubRepositories(repositoryToken) : undefined;
+const app = createApp(db, config, undefined, process.env.GITHUB_CONTRIBUTIONS_TOKEN, checkouts.wake, githubRepositories);
 
 const server = app.listen(port, host, () => {
   checkouts.start();

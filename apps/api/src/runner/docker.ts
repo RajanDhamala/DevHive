@@ -62,7 +62,7 @@ export async function runDockerAction(action: RunnerAction) {
   await compose([...commands[action], "runner"], action === "start" ? 180_000 : 30_000);
 }
 
-export async function cloneRunnerRepository({ id, repositoryUrl }: RunnerCheckout) {
+export async function cloneRunnerRepository({ id, repositoryUrl, previousCheckoutUrl }: RunnerCheckout) {
   const source = await readFile(new URL("../../../../runner/checkout.cjs", import.meta.url), "utf8");
-  await compose(["exec", "-T", "runner", "node", "-e", source, id.toLowerCase(), repositoryUrl], 75_000);
+  await compose(["exec", "-T", "runner", "node", "-e", source, id.toLowerCase(), repositoryUrl, previousCheckoutUrl ?? ""], 75_000);
 }

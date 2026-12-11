@@ -17,7 +17,7 @@ export async function processProjectCheckout(db: PrismaClient, githubId: string,
   const project = await db.project.findFirst({
     where: available,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, repositoryUrl: true },
+    select: { id: true, repositoryUrl: true, previousCheckoutUrl: true },
   });
   if (!project) {
     const active = await db.project.findFirst({
@@ -40,14 +40,14 @@ export async function processProjectCheckout(db: PrismaClient, githubId: string,
 
   const repositoryUrl = githubCloneUrl(project.repositoryUrl);
   const result = repositoryUrl ? await requestRunnerCheckout(socketPath, {
-    id: project.id, repositoryUrl,
+    id: project.id, repositoryUrl, previousCheckoutUrl: project.previousCheckoutUrl ?? undefined,
   }) : "failed";
   if (result === "interrupted") return claimedAt.getTime() + checkoutClaimTimeoutMs;
 
   const status = { ready: ProjectCheckoutStatus.READY, queued: ProjectCheckoutStatus.QUEUED, failed: ProjectCheckoutStatus.FAILED }[result];
   await db.project.updateMany({
     where: { id: project.id, checkoutStatus: ProjectCheckoutStatus.CLONING, checkoutAt: claimedAt },
-    data: { checkoutStatus: status, checkoutAt: null },
+    data: { checkoutStatus: status, checkoutAt: null, previousCheckoutUrl: result === "ready" ? null : undefined },
   });
   return result === "queued" ? undefined : "continue";
 }

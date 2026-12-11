@@ -1,7 +1,7 @@
 const { execFileSync } = require("node:child_process");
 const { lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } = require("node:fs");
 
-const [id, repository] = process.argv.slice(1);
+const [id, repository, previousRepository] = process.argv.slice(1);
 const directory = "/workspace/projects";
 const githubRepository = /^https:\/\/github\.com\/[a-z0-9-]{1,39}\/[a-z0-9_.-]{1,100}\.git$/i;
 
@@ -35,7 +35,7 @@ function exists(path) {
 
 function checkout() {
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) throw new Error("Invalid project ID");
-  if (!githubRepository.test(repository)) throw new Error("Invalid repository URL");
+  if (!githubRepository.test(repository) || (previousRepository && !githubRepository.test(previousRepository))) throw new Error("Invalid repository URL");
 
   mkdirSync(directory, { recursive: true });
   if (realpathSync(directory) !== directory) throw new Error("Invalid workspace directory");
@@ -45,9 +45,17 @@ function checkout() {
         git(["-C", destination, "rev-parse", "--show-toplevel"]) === destination) {
       const origin = git(["-C", destination, "config", "--local", "--no-includes", "--get", "remote.origin.url"]);
       if (origin === repository) return;
+      if (previousRepository && origin === previousRepository) {
+        const config = `${destination}/.git/config`;
+        if (!lstatSync(config).isFile() || realpathSync(config) !== config) throw new Error("Invalid checkout config");
+        git(["-C", destination, "config", "--local", "--no-includes", "remote.origin.url", repository]);
+        return;
+      }
     }
     throw new Error("Workspace path is occupied");
   }
+
+  if (previousRepository) throw new Error("Workspace path is missing");
 
   const temporary = mkdtempSync(`${directory}/.checkout-`);
   try {

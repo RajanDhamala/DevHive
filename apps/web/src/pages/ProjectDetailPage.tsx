@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUpRight, Clipboard, FileText, Folder, GitBranch } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Clipboard, FileText, Folder, GitBranch, Settings2 } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api";
@@ -13,6 +13,7 @@ import { isTransientProjectError, projectListKey, projectStatuses, useProject, t
 
 const MarkdownPreview = lazy(() => import("../templates/MarkdownPreview"));
 const ProjectBriefDialog = lazy(() => import("../projects/ProjectBriefDialog"));
+const RepositorySettingsDialog = lazy(() => import("../projects/RepositorySettingsDialog"));
 
 function ProjectMarkdown({ markdown }: { markdown: string }) {
   return (
@@ -93,7 +94,11 @@ function PlannerHandoff({ project, ownerId }: { project: ProjectDetail; ownerId:
   );
 }
 
-function ProjectHeader({ project }: { project: Project }) {
+function ProjectHeader({ project, onManageRepository }: { project: Project; onManageRepository?: () => void }) {
+  const repositories = [
+    { label: "Reference", url: project.repositoryUrl !== project.destinationRepositoryUrl ? project.repositoryUrl : null },
+    { label: "Destination", url: project.destinationRepositoryUrl },
+  ];
   return (
     <header className={cn(panel, "flex flex-wrap items-start gap-4 p-4 sm:p-5")}>
       <span className={emptyIcon}><Folder size={20} aria-hidden="true" /></span>
@@ -102,14 +107,17 @@ function ProjectHeader({ project }: { project: Project }) {
           <h1 className={cn(pageTitle, "wrap-anywhere")}>{project.name}</h1>
           <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", projectStatuses[project.status].color)}>{projectStatuses[project.status].label}</span>
         </div>
-        {project.repositoryUrl && (
-          <a href={project.repositoryUrl} target="_blank" rel="noreferrer" className="mt-2 flex w-fit max-w-full items-start gap-1.5 text-sm wrap-anywhere text-muted-foreground hover:text-foreground hover:underline">
+        {repositories.map(({ label, url }) => url && (
+          <a key={label} href={url} target="_blank" rel="noreferrer" className="mt-2 flex w-fit max-w-full items-start gap-1.5 text-sm wrap-anywhere text-muted-foreground hover:text-foreground hover:underline">
             <GitBranch size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <span>{project.repositoryUrl}</span>
+            <span><span className="font-medium text-foreground">{label}</span>{" "}{url}</span>
             <ArrowUpRight size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           </a>
-        )}
+        ))}
       </div>
+      {onManageRepository && <button type="button" className={cn(subtleButton, "shrink-0")} aria-haspopup="dialog" onClick={onManageRepository}>
+        <Settings2 size={16} aria-hidden="true" /> Repository settings
+      </button>}
     </header>
   );
 }
@@ -118,17 +126,25 @@ export function ProjectDetailPage() {
   const { owner } = useDashboard();
   const { projectId = "" } = useParams();
   const project = useProject(owner.id, projectId);
+  const [settingsProject, setSettingsProject] = useState<string>();
   const queryClient = useQueryClient();
   const missing = project.error instanceof ApiError && (project.error.status === 404 || project.error.status === 400);
   const cachedProject = !project.data && (!project.error || isTransientProjectError(project.error))
     ? queryClient.getQueryData<{ projects: Project[] }>(projectListKey(owner.id))?.projects.find(({ id }) => id === projectId)
     : undefined;
   const headerProject = project.data ?? cachedProject;
+  const repositoryManagement = project.data?.repositoryManagement;
 
   return (
     <>
       <Link to={navigation.projects.path} className={cn(panelLink, "w-fit")}><ArrowLeft size={15} aria-hidden="true" /> All projects</Link>
-      {headerProject && <ProjectHeader project={headerProject} />}
+      {headerProject && <ProjectHeader project={headerProject}
+        onManageRepository={repositoryManagement ? () => setSettingsProject(projectId) : undefined} />}
+      {project.data && repositoryManagement && settingsProject === projectId && (
+        <Suspense fallback={null}>
+          <RepositorySettingsDialog project={project.data} ownerId={owner.id} onClose={() => setSettingsProject(undefined)} />
+        </Suspense>
+      )}
       {project.isPending && <p role="status" className="text-sm text-muted-foreground">{cachedProject ? "Loading roadmap…" : "Loading project…"}</p>}
       {project.isError && !project.data && (
         <section className={cn(panel, "grid gap-3 p-5")}>

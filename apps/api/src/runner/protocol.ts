@@ -17,6 +17,7 @@ const cloneUrl = z.string().refine((value) => githubCloneUrl(value) === value);
 export const runnerCheckout = z.strictObject({
   id: z.uuid(),
   repositoryUrl: cloneUrl,
+  previousCheckoutUrl: cloneUrl.optional(),
 });
 export type RunnerCheckout = z.infer<typeof runnerCheckout>;
 

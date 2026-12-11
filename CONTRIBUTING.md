@@ -28,6 +28,10 @@ Start the web and API commands in separate terminals. Vite proxies `/api` to `AP
 
 The contribution calendar uses the signed-in owner's GitHub credential. Reconnect GitHub from the dashboard if your session needs that access. `GITHUB_CONTRIBUTIONS_TOKEN` is an optional server-side override.
 
+Set `GITHUB_REPOSITORY_TOKEN` in `apps/api/.env` to enable repository management. Use a fine-grained token from the configured personal GitHub account with access to the repositories you manage and **Administration: Read and write**. The dashboard uses this credential to create, rename, and delete destination repositories after owner confirmation. New repositories are private by default. [GitHub repository permissions](https://docs.github.com/en/rest/repos/repos)
+
+The reference repository is the source for the runner checkout and planner review. Use **Repository settings** to create or link a separate destination repository for your changes. You can link a public repository you own before configuring a token.
+
 ### Runner
 
 Run `make runner-helper` as the same Unix user that runs `make api`, with access to the local Docker daemon. Set `DEVHIVE_RUNNER_SOCKET` in both terminals to override `/tmp/devhive-runner-<uid>/control.sock`. Use an absolute path in a directory owned by that user with mode `0700`.

@@ -19,6 +19,12 @@ export function NewProjectDialog({ ownerId, initialTemplateId, onClose, onCreate
   const dialogRef = useRef<HTMLDialogElement>(null);
   const repositoryRef = useRef<HTMLInputElement>(null);
   const instructionsRef = useRef<HTMLTextAreaElement>(null);
+  const [createRepository, setCreateRepository] = useState(false);
+  const [title, setTitle] = useState("");
+  const [repositoryUrl, setRepositoryUrl] = useState("");
+  const [repositoryName, setRepositoryName] = useState<string | null>(null);
+  const [description, setDescription] = useState("");
+  const [privateRepository, setPrivateRepository] = useState(true);
   const [editedInstructions, setEditedInstructions] = useState<string | null>(null);
   const [templateId, setTemplateId] = useState("");
   const queryClient = useQueryClient();
@@ -60,16 +66,14 @@ export function NewProjectDialog({ ownerId, initialTemplateId, onClose, onCreate
   }, []);
 
   const canCreate = !creation.isPending && !loadingInitial && !insertion.isPending && !instructionsTooLong;
+  const suggestedName = title.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 100);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canCreate) return;
-    const fields = new FormData(event.currentTarget);
-    creation.mutate({
-      name: String(fields.get("name") ?? "").trim() || undefined,
-      repositoryUrl: String(fields.get("repositoryUrl") ?? ""),
-      instructions,
-    });
+    creation.mutate(createRepository
+      ? { name: title.trim(), instructions, referenceRepositoryUrl: repositoryUrl.trim() || undefined, repository: { name: (repositoryName ?? suggestedName).trim(), description: description.trim() || undefined, private: privateRepository } }
+      : { name: title.trim() || undefined, repositoryUrl, instructions });
   }
 
   return (
@@ -87,7 +91,7 @@ export function NewProjectDialog({ ownerId, initialTemplateId, onClose, onCreate
         </span>
         <div className="min-w-0 flex-1">
           <h2 id="new-project-title" className="text-2xl leading-tight font-semibold tracking-tight">New project</h2>
-          <p id="new-project-description" className="mt-1 text-sm text-muted-foreground">Link a repository and set instructions for your agents.</p>
+          <p id="new-project-description" className="mt-1 text-sm text-muted-foreground">Link an existing repository or create one on GitHub.</p>
         </div>
         <button
           type="button"
@@ -103,17 +107,57 @@ export function NewProjectDialog({ ownerId, initialTemplateId, onClose, onCreate
       <form onSubmit={submit}>
         <fieldset disabled={creation.isPending} className="grid min-w-0 gap-6 px-5 py-5 sm:px-7 sm:py-6 md:grid-cols-[minmax(0,0.84fr)_minmax(0,1.16fr)] md:gap-7">
           <div className="grid content-start gap-5">
+            <fieldset className="min-w-0">
+              <legend className="mb-1.5 text-sm font-medium">Repository</legend>
+              <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-background p-1">
+                {[
+                  { create: false, label: "Link reference" },
+                  { create: true, label: "Create on GitHub" },
+                ].map(({ create, label }) => (
+                  <label key={label} className="cursor-pointer">
+                    <input type="radio" name="repositoryMode" className="peer sr-only" checked={createRepository === create}
+                      onChange={() => { setCreateRepository(create); creation.reset(); }} />
+                    <span className="grid min-h-9 place-items-center rounded-md px-1.5 text-center text-xs font-medium text-muted-foreground peer-checked:bg-muted peer-checked:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-ring sm:text-sm">{label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {!createRepository && (
+              <label className="block text-sm font-medium">
+                Reference repository URL <span className={optionalClass}>Required</span>
+                <input ref={repositoryRef} type="url" name="repositoryUrl" className={detailFieldClass} placeholder="https://github.com/you/repository" maxLength={2048} value={repositoryUrl} onChange={(event) => setRepositoryUrl(event.currentTarget.value)} required />
+              </label>
+            )}
             <label className="block text-sm font-medium">
-              Repository URL <span className={optionalClass}>Required</span>
-              <input ref={repositoryRef} type="url" name="repositoryUrl" className={detailFieldClass} placeholder="https://github.com/you/repository" maxLength={2048} required />
+              Project title <span className={optionalClass}>{createRepository ? "Required" : "Optional"}</span>
+              <input name="name" className={detailFieldClass} placeholder={createRepository ? "My project" : "Use the repository name"} maxLength={120} required={createRepository} value={title} onChange={(event) => setTitle(event.currentTarget.value)} />
             </label>
-            <label className="block text-sm font-medium">
-              Project title <span className={optionalClass}>Optional</span>
-              <input name="name" className={detailFieldClass} placeholder="Use the repository name" maxLength={120} />
-            </label>
+            {createRepository && (
+              <>
+                <label className="block text-sm font-medium">
+                  Repository name <span className={optionalClass}>Required</span>
+                  <input name="repositoryName" className={detailFieldClass} placeholder="my-project" maxLength={100} required value={repositoryName ?? suggestedName} onChange={(event) => setRepositoryName(event.currentTarget.value)} />
+                </label>
+                <label className="block text-sm font-medium">
+                  Repository description <span className={optionalClass}>Optional</span>
+                  <textarea name="description" className={detailFieldClass} rows={2} maxLength={350} value={description} onChange={(event) => setDescription(event.currentTarget.value)} />
+                </label>
+                <label className="block text-sm font-medium">
+                  Visibility
+                  <select className={detailFieldClass} value={privateRepository ? "private" : "public"} onChange={(event) => setPrivateRepository(event.currentTarget.value === "private")}>
+                    <option value="private">Private</option>
+                    <option value="public">Public</option>
+                  </select>
+                </label>
+                <label className="block text-sm font-medium">
+                  Reference repository URL <span className={optionalClass}>Optional</span>
+                  <input type="url" className={detailFieldClass} placeholder="https://github.com/owner/repository" maxLength={2048} value={repositoryUrl} onChange={(event) => setRepositoryUrl(event.currentTarget.value)} />
+                </label>
+              </>
+            )}
           </div>
 
-          <div className="min-w-0 rounded-xl border border-border bg-background p-3.5 sm:p-4">
+          <div className="flex min-w-0 flex-col rounded-xl border border-border bg-background p-3.5 sm:p-4">
             <label htmlFor="project-instructions" className="flex items-center gap-2 text-sm font-semibold">
               <FileText size={17} className="text-muted-foreground" aria-hidden="true" />
               <span>Agent instructions <span className={optionalClass}>Optional</span></span>
@@ -143,7 +187,7 @@ export function NewProjectDialog({ ownerId, initialTemplateId, onClose, onCreate
               value={instructions}
               readOnly={loadingInitial}
               onChange={(event) => setEditedInstructions(event.currentTarget.value)}
-              className={`${fieldClass} mt-3 block min-h-40 resize-y bg-card`}
+              className={`${fieldClass} mt-3 block min-h-40 flex-1 resize-y bg-card`}
               placeholder="Describe what the agent should do and how to report back."
               rows={7}
             />
@@ -154,7 +198,7 @@ export function NewProjectDialog({ ownerId, initialTemplateId, onClose, onCreate
         <footer className="sticky bottom-0 flex justify-end gap-2.5 border-t border-border bg-card px-5 py-4 sm:px-7">
           <button type="button" className={subtleButton} disabled={creation.isPending} onClick={() => dialogRef.current?.close()}>Cancel</button>
           <button type="submit" className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60" disabled={!canCreate}>
-            <Plus size={17} aria-hidden="true" /> {creation.isPending ? "Creating…" : "Create project"}
+            <Plus size={17} aria-hidden="true" /> {creation.isPending ? "Creating…" : createRepository ? "Create project and repository" : "Create project"}
           </button>
         </footer>
       </form>

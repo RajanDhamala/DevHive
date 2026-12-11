@@ -15,6 +15,7 @@ export type Project = {
   id: string;
   name: string;
   repositoryUrl: string | null;
+  destinationRepositoryUrl: string | null;
   instructions: string | null;
   status: ProjectStatus;
   createdAt: string;
@@ -26,11 +27,29 @@ export type ProjectDetail = Project & {
   roadmapRevision: number;
   roadmapUpdatedAt: string | null;
   checkoutStatus: "QUEUED" | "CLONING" | "READY" | "FAILED" | null;
+  repositoryPrivate: boolean | null;
+  repositoryManagement: "available" | "setup-required" | "destination-required" | "destination-setup-required";
   canCheckout: boolean;
   workspacePath: string | null;
 };
 
-export type NewProject = { name?: string; repositoryUrl: string; instructions: string };
+type NewGitHubRepository = { name: string; description?: string; private: boolean };
+
+export type NewProject = { instructions: string } & (
+  { name?: string; repositoryUrl: string } |
+  { name: string; referenceRepositoryUrl?: string; repository: NewGitHubRepository }
+);
+
+export type NewProjectDestination = { repositoryUrl: string } | { repository: NewGitHubRepository };
+
+export type ProjectRepository = {
+  id: number;
+  name: string;
+  fullName: string;
+  url: string;
+  private: boolean;
+  revision: string;
+};
 
 export const projectsKey = ["projects"] as const;
 export const projectListKey = (ownerId: string) => [...projectsKey, ownerId] as const;
@@ -88,10 +107,33 @@ export async function saveProjectRoadmap(id: string, markdown: string, revision:
 }
 
 export function createProject(project: NewProject) {
-  return apiRequest<{ project: Project }>("/api/projects", {
+  return apiRequest<{ project: Project }>("repository" in project ? "/api/projects/with-repository" : "/api/projects", {
     method: "POST",
     headers: jsonHeaders,
     body: JSON.stringify(project),
+  });
+}
+
+export async function loadProjectRepository(id: string, signal: AbortSignal) {
+  const { repository } = await apiRequest<{ repository: ProjectRepository }>(`/api/projects/${encodeURIComponent(id)}/repository`, { signal });
+  return repository;
+}
+
+export async function setProjectDestination(id: string, destination: NewProjectDestination) {
+  const { project } = await apiRequest<{ project: ProjectDetail }>(`/api/projects/${encodeURIComponent(id)}/destination-repository`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(destination),
+  });
+  return project;
+}
+
+export function updateProjectRepository(id: string, repository: ProjectRepository, change: { name: string } | { confirmation: string }) {
+  const { id: repositoryId, fullName, revision } = repository;
+  return apiRequest<{ project: ProjectDetail }>(`/api/projects/${encodeURIComponent(id)}/repository`, {
+    method: "name" in change ? "PATCH" : "DELETE",
+    headers: jsonHeaders,
+    body: JSON.stringify({ expected: { id: repositoryId, fullName, revision }, ...change }),
   });
 }
 

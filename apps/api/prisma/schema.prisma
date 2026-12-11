@@ -74,6 +74,8 @@ model Project {
   owner               User                   @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   name                String
   repositoryUrl       String?
+  destinationRepositoryUrl String?
+  repositoryPrivate   Boolean?
   instructions        String?
   status              ProjectStatus          @default(PENDING)
   roadmapMarkdown     String?                @db.Text
@@ -81,6 +83,7 @@ model Project {
   roadmapUpdatedAt    DateTime?
   checkoutStatus      ProjectCheckoutStatus?
   checkoutAt          DateTime?
+  previousCheckoutUrl String?
   createdAt           DateTime               @default(now())
   updatedAt           DateTime               @updatedAt
   tasks               Task[]
