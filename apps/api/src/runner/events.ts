@@ -1,7 +1,7 @@
 import { get, type RequestOptions } from "node:http";
 import { createInterface } from "node:readline";
 
-export function watchEventStream(options: RequestOptions, onConnect: () => void, onLine: (line: string) => void) {
+export function watchEventStream(options: RequestOptions, onConnect: () => void, onLine: (line: string) => void, onUnavailable?: () => void) {
   let stopped = false;
   let reconnectDelay = 1_000;
   let reconnect: NodeJS.Timeout | undefined;
@@ -23,7 +23,10 @@ export function watchEventStream(options: RequestOptions, onConnect: () => void,
     });
     connection = req;
     const handshakeTimeout = setTimeout(() => req.destroy(), 6_000).unref();
-    req.on("error", () => req.destroy());
+    req.on("error", (error: NodeJS.ErrnoException) => {
+      req.destroy();
+      if (!stopped && (error.code === "ENOENT" || error.code === "ECONNREFUSED")) onUnavailable?.();
+    });
     req.once("close", () => {
       clearTimeout(handshakeTimeout);
       if (stopped) return;

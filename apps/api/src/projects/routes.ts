@@ -1,34 +1,20 @@
 import { Router, type ErrorRequestHandler, type Request, type Response } from "express";
 import { z } from "zod";
 import type { AuthConfig } from "../auth/config.js";
-import { getCurrentOwner, ownerSessionCookie } from "../auth/session.js";
+import { requireOwner } from "../auth/owner.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { RepositoryError, type GitHubRepositories } from "../github/repositories.js";
+import { generationInput, startGeneration } from "./generation.js";
 import { changeProjectRepository, createProjectAndRepository, destinationRepositoryInput, projectWithNewRepository, readProjectRepository, repositoryDeletion, repositoryRename, setProjectDestination, withRepositoryManagement } from "./repository-management.js";
 import { githubCloneUrl } from "./repository.js";
 import {
-  createProject, getProject, listProjects, newProject, projectBriefUpdate, projectRoadmapUpdate, projectStatusUpdate, queueProjectCheckout, updateProjectBrief, updateProjectRoadmap, updateProjectStatus,
+  createProject, getProject, listProjects, newProject, projectBriefUpdate, projectRoadmapUpdate, projectStatusUpdate,
+  queueProjectCheckout, reviewRoadmapDraft, roadmapReview, updateProjectBrief, updateProjectRoadmap, updateProjectStatus,
 } from "./service.js";
 
 export function createProjectsRouter(db: PrismaClient, config: AuthConfig, wakeProjectCheckouts: () => void, github?: GitHubRepositories) {
   const router = Router();
-  const sessionCookie = ownerSessionCookie(config);
-
-  router.use(async (req, res, next) => {
-    res.set("Cache-Control", "no-store");
-    const owner = await getCurrentOwner(db, config, req.cookies[sessionCookie]);
-    if (!owner) {
-      res.status(401).json({ error: "Sign in required" });
-      return;
-    }
-    if (["POST", "PATCH", "DELETE"].includes(req.method) && req.get("Origin") !== config.webOrigin) {
-      res.status(403).json({ error: "Invalid request origin" });
-      return;
-    }
-    res.locals.ownerId = owner.id;
-    res.locals.owner = owner;
-    next();
-  });
+  router.use(requireOwner(db, config));
 
   router.get("/", async (_req, res) => {
     const projects = await listProjects(db, res.locals.ownerId);
@@ -161,6 +147,32 @@ export function createProjectsRouter(db: PrismaClient, config: AuthConfig, wakeP
       return;
     }
     res.json({ project: withRepositoryManagement(result.project, github) });
+  });
+
+  router.post("/:id/roadmap-generation", async (req, res) => {
+    const id = z.uuid().safeParse(req.params.id);
+    const input = generationInput.safeParse(req.body);
+    if (!id.success || !input.success) {
+      res.status(400).json({ error: "Choose Codex or Claude Code and the current roadmap revision." });
+      return;
+    }
+    const result = await startGeneration(db, res.locals.ownerId, id.data, input.data);
+    if (result.status === 202) res.status(202).json({ accepted: true });
+    else res.status(result.status).json({ error: result.error });
+  });
+
+  router.post("/:id/roadmap-draft", async (req, res) => {
+    const id = z.uuid().safeParse(req.params.id);
+    const input = roadmapReview.safeParse(req.body);
+    if (!id.success || !input.success) {
+      res.status(400).json({ error: "Invalid project or draft review." });
+      return;
+    }
+    const result = await reviewRoadmapDraft(db, res.locals.ownerId, id.data, input.data);
+    if (result === "missing") res.status(404).json({ error: "Project not found." });
+    else if (result === "resolved") res.status(409).json({ error: "This draft is no longer awaiting review." });
+    else if (result === "conflict") res.status(409).json({ error: "The saved roadmap changed. Request a new draft." });
+    else res.sendStatus(204);
   });
 
   router.patch("/:id/roadmap", async (req, res) => {

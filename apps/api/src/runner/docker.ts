@@ -1,9 +1,12 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { projectWorkspacePath } from "../projects/repository.js";
 import { watchEventStream } from "./events.js";
-import type { RunnerAction, RunnerCheckout, RunnerStatus } from "./protocol.js";
+import type { RunnerAction, RunnerCheckout, RunnerPlan, RunnerStatus } from "./protocol.js";
+import { readSnapshot } from "./snapshot.js";
 
 const runFile = promisify(execFile);
 const dockerSocket = "/var/run/docker.sock";
@@ -60,6 +63,24 @@ export function watchDockerRunnerAvailability(wake: () => void) {
 
 export async function runDockerAction(action: RunnerAction) {
   await compose([...commands[action], "runner"], action === "start" ? 180_000 : 30_000);
+}
+
+export async function runnerSnapshot(plan: RunnerPlan) {
+  const container = (await compose(["ps", "--all", "--quiet", "runner"], 4000)).stdout.trim();
+  if (!/^[a-f0-9]{12,64}$/.test(container)) throw new Error("Missing runner");
+  const copy = spawn("docker", [
+    "--host", `unix://${dockerSocket}`, "cp", container + ":" + projectWorkspacePath(plan.id), "-",
+  ], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: process.env.DOCKER_CONFIG },
+    stdio: ["ignore", "pipe", "ignore"], timeout: 20_000,
+  });
+  try {
+    const [snapshot, [code]] = await Promise.all([readSnapshot(copy.stdout, plan), once(copy, "close")]);
+    if (code !== 0) throw new Error("Could not read runner");
+    return snapshot;
+  } finally {
+    if (copy.exitCode === null) copy.kill();
+  }
 }
 
 export async function cloneRunnerRepository({ id, repositoryUrl, previousCheckoutUrl }: RunnerCheckout) {

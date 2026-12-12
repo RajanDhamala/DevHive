@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { PrismaClient } from "../generated/prisma/client.js";
+import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import { ProjectCheckoutStatus, ProjectStatus } from "../generated/prisma/enums.js";
 import { githubCloneUrl, projectWorkspacePath } from "./repository.js";
 
@@ -50,6 +50,10 @@ export const projectRoadmapUpdate = z.strictObject({
     .refine((value) => !value.includes("\0"), "Roadmaps cannot contain null characters."),
   revision: z.number().int().min(0).max(2147483646),
 });
+export const roadmapReview = z.strictObject({
+  draftId: z.uuid(),
+  decision: z.enum(["accept", "discard"]),
+});
 
 const projectFields = {
   id: true,
@@ -67,16 +71,27 @@ const projectDetailFields = {
   roadmapMarkdown: true,
   roadmapRevision: true,
   roadmapUpdatedAt: true,
+  roadmapDraft: { select: { id: true, markdown: true, revision: true, createdAt: true, agentName: true } },
+  roadmapGeneration: { select: { client: true, startedAt: true, error: true } },
+  _count: { select: { planners: true } },
   checkoutStatus: true,
   repositoryPrivate: true,
   previousCheckoutUrl: true,
 } as const;
 
+export function generationExpired(startedAt: Date) {
+  return Date.now() - startedAt.getTime() >= 300_000;
+}
+
 function withWorkspacePath(project: Awaited<ReturnType<typeof findProjectDetail>>) {
   if (!project) return null;
-  const { previousCheckoutUrl, ...detail } = project;
+  const { previousCheckoutUrl, _count, roadmapGeneration, ...detail } = project;
   return {
     ...detail,
+    roadmapGeneration: roadmapGeneration && !roadmapGeneration.error && generationExpired(roadmapGeneration.startedAt)
+      ? { ...roadmapGeneration, error: "Generation was interrupted. Try again." }
+      : roadmapGeneration,
+    hasPlanner: _count.planners > 0,
     canCheckout: Boolean(githubCloneUrl(project.repositoryUrl)) && (!project.repositoryPrivate || Boolean(previousCheckoutUrl)),
     workspacePath: project.checkoutStatus === ProjectCheckoutStatus.READY || previousCheckoutUrl ? projectWorkspacePath(project.id) : null,
   };
@@ -136,26 +151,55 @@ export async function updateProjectStatus(db: PrismaClient, ownerId: string, id:
   return project ?? null;
 }
 
-export async function updateProjectBrief(db: PrismaClient, ownerId: string, id: string, input: z.output<typeof projectBriefUpdate>) {
-  const [project] = await db.project.updateManyAndReturn({
-    where: { id, ownerId, instructions: input.expectedMarkdown },
-    data: { instructions: input.markdown },
-    select: projectDetailFields,
-  });
-  if (project) return { status: "saved", project: withWorkspacePath(project) } as const;
-
-  const exists = await db.project.findUnique({ where: { id, ownerId }, select: { id: true } });
-  return { status: exists ? "conflict" : "missing" } as const;
+async function updateDocument(db: PrismaClient, ownerId: string, id: string,
+  expected: { instructions: string | null } | { roadmapRevision: number }, data: Prisma.ProjectUpdateInput) {
+  try {
+    const project = await db.project.update({ where: { id, ownerId, ...expected }, data, select: projectDetailFields });
+    return { status: "saved", project: withWorkspacePath(project) } as const;
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025")) throw error;
+    const exists = await db.project.findUnique({ where: { id, ownerId }, select: { id: true } });
+    return { status: exists ? "conflict" : "missing" } as const;
+  }
 }
 
-export async function updateProjectRoadmap(db: PrismaClient, ownerId: string, id: string, input: z.output<typeof projectRoadmapUpdate>) {
-  const [project] = await db.project.updateManyAndReturn({
-    where: { id, ownerId, roadmapRevision: input.revision },
-    data: { roadmapMarkdown: input.markdown, roadmapRevision: { increment: 1 }, roadmapUpdatedAt: new Date() },
-    select: projectDetailFields,
-  });
-  if (project) return { status: "saved", project: withWorkspacePath(project) } as const;
+export function updateProjectBrief(db: PrismaClient, ownerId: string, id: string, input: z.output<typeof projectBriefUpdate>) {
+  return updateDocument(db, ownerId, id, { instructions: input.expectedMarkdown }, { instructions: input.markdown });
+}
 
-  const exists = await db.project.findUnique({ where: { id, ownerId }, select: { id: true } });
-  return { status: exists ? "conflict" : "missing" } as const;
+function roadmapChange(markdown: string) {
+  return { roadmapMarkdown: markdown, roadmapRevision: { increment: 1 }, roadmapUpdatedAt: new Date() };
+}
+
+export function updateProjectRoadmap(db: PrismaClient, ownerId: string, id: string, input: z.output<typeof projectRoadmapUpdate>) {
+  return updateDocument(db, ownerId, id, { roadmapRevision: input.revision }, roadmapChange(input.markdown));
+}
+
+// Both planner paths hold the project row lock and verify their grant before submitting.
+export async function insertRoadmapDraft(tx: Prisma.TransactionClient, projectId: string, agentName: string,
+  currentRevision: number, input: z.output<typeof projectRoadmapUpdate>) {
+  const { revision, markdown } = projectRoadmapUpdate.parse(input);
+  if (currentRevision !== revision) return { status: "conflict" } as const;
+  const { count } = await tx.roadmapDraft.createMany({
+    data: { projectId, agentName, markdown, revision },
+    skipDuplicates: true,
+  });
+  return { status: count ? "submitted" : "pending" } as const;
+}
+
+export function reviewRoadmapDraft(db: PrismaClient, ownerId: string, id: string, input: z.output<typeof roadmapReview>) {
+  return db.$transaction(async (tx) => {
+    const [project] = await tx.$queryRaw<{ roadmapRevision: number }[]>`
+      SELECT "roadmapRevision" FROM "Project" WHERE id = ${id}::uuid AND "ownerId" = ${ownerId}::uuid FOR UPDATE
+    `;
+    if (!project) return "missing";
+    const draft = await tx.roadmapDraft.findUnique({ where: { id: input.draftId, projectId: id } });
+    if (!draft) return "resolved";
+    if (input.decision === "accept") {
+      if (draft.revision !== project.roadmapRevision) return "conflict";
+      await tx.project.update({ where: { id, ownerId }, data: roadmapChange(draft.markdown) });
+    }
+    await tx.roadmapDraft.delete({ where: { id: draft.id } });
+    return "reviewed";
+  });
 }

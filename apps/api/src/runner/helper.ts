@@ -3,12 +3,14 @@ import { lstat, mkdir, unlink } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createConnection } from "node:net";
 import { dirname, isAbsolute } from "node:path";
+import { contactRunner } from "./client.js";
 import { cloneRunnerRepository, readDockerStatus, runDockerAction, watchDockerRunnerAvailability } from "./docker.js";
-import { runnerActions, runnerCheckout, runnerSocketPath, type RunnerAction, type RunnerStatus } from "./protocol.js";
+import { planWithHarness } from "./planner.js";
+import { runnerActions, runnerCheckout, runnerPlan, runnerSocketPath, type PlannerReply, type RunnerAction, type RunnerStatus } from "./protocol.js";
 
 const transition = { start: "starting", stop: "stopping", restart: "restarting" } as const;
 
-function reply(res: ServerResponse, status: number, value: RunnerStatus | { error: string } | { ready: true }) {
+function reply(res: ServerResponse, status: number, value: RunnerStatus | PlannerReply | { error: string } | { ready: true }) {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   res.end(JSON.stringify(value));
 }
@@ -26,21 +28,23 @@ async function prepareSocket(path: string) {
     if (error.code === "ENOENT") return null;
     throw error;
   });
-  if (!existing) return;
+  if (!existing) return true;
   if (!existing.isSocket() || existing.uid !== parent.uid) throw new Error("The runner socket path is already occupied.");
 
-  await new Promise<void>((resolve, reject) => {
+  const listening = await new Promise<boolean>((resolve, reject) => {
     const connection = createConnection(path);
     connection.once("connect", () => {
       connection.destroy();
-      reject(new Error("The DevHive runner helper is already listening."));
+      resolve(true);
     });
     connection.once("error", (error: NodeJS.ErrnoException) => {
-      if (error.code === "ECONNREFUSED") resolve();
+      if (error.code === "ECONNREFUSED") resolve(false);
       else reject(error);
     });
   });
+  if (listening) return false;
   await unlink(path);
+  return true;
 }
 
 let pending: RunnerAction | undefined;
@@ -52,6 +56,12 @@ function notifyAvailability() {
   for (const stream of availabilityStreams) {
     if (!stream.writableNeedDrain) stream.write("available\n");
   }
+}
+
+function beginAction(action: RunnerAction) {
+  pending = action;
+  lastError = null;
+  void applyAction(action);
 }
 
 async function applyAction(action: RunnerAction) {
@@ -90,20 +100,35 @@ async function sendStatus(res: ServerResponse) {
   }
 }
 
-async function readCheckoutBody(req: IncomingMessage) {
+async function readBody(req: IncomingMessage, limit: number): Promise<unknown> {
   try {
     const length = Number(req.headers["content-length"] ?? 0);
-    if (req.headers["transfer-encoding"] || length < 1 || length > 1024) return null;
+    if (req.headers["transfer-encoding"] || length < 1 || length > limit) return null;
     let body = "";
     req.setEncoding("utf8");
     for await (const chunk of req) {
       body += chunk;
-      if (body.length > 1024) return null;
+      if (body.length > limit) return null;
     }
-    const checkout = runnerCheckout.safeParse(JSON.parse(body));
-    return checkout.success ? checkout.data : null;
+    return JSON.parse(body);
   } catch {
     return null;
+  }
+}
+
+let planning = false;
+
+async function handlePlan(req: IncomingMessage, res: ServerResponse) {
+  const input = runnerPlan.safeParse(await readBody(req, 192 * 1024));
+  if (!input.success) return reply(res, 400, { error: "Invalid roadmap request." });
+  if (planning) return reply(res, 200, { failure: "busy" });
+  planning = true;
+  try {
+    reply(res, 200, await planWithHarness(input.data));
+  } catch {
+    reply(res, 200, { failure: "failed" });
+  } finally {
+    planning = false;
   }
 }
 
@@ -114,8 +139,8 @@ async function handleCheckout(req: IncomingMessage, res: ServerResponse) {
   }
   checkoutInProgress = true;
   try {
-    const checkout = await readCheckoutBody(req);
-    if (!checkout) {
+    const checkout = runnerCheckout.safeParse(await readBody(req, 1024));
+    if (!checkout.success) {
       reply(res, 400, { error: "Invalid project checkout." });
       return;
     }
@@ -124,7 +149,7 @@ async function handleCheckout(req: IncomingMessage, res: ServerResponse) {
       return;
     }
     try {
-      await cloneRunnerRepository(checkout);
+      await cloneRunnerRepository(checkout.data);
     } catch {
       reply(res, 422, { error: "The repository checkout did not complete." });
       return;
@@ -139,6 +164,10 @@ async function handleCheckout(req: IncomingMessage, res: ServerResponse) {
 }
 
 function handleRequest(req: IncomingMessage, res: ServerResponse) {
+  if (req.method === "POST" && req.url === "/plan") {
+    void handlePlan(req, res);
+    return;
+  }
   if (req.method === "GET" && req.url === "/status") {
     void sendStatus(res);
     return;
@@ -169,26 +198,38 @@ function handleRequest(req: IncomingMessage, res: ServerResponse) {
     return;
   }
 
-  pending = action;
-  lastError = null;
-  void applyAction(action);
+  beginAction(action);
   reply(res, 202, { state: transition[action], message: null });
 }
 
 const socket = runnerSocketPath();
+const start = process.argv.includes("--start");
 process.umask(0o077);
-await prepareSocket(socket);
-const server = createServer(handleRequest);
-server.listen(socket);
-await once(server, "listening");
-const stopWatchingDocker = watchDockerRunnerAvailability(notifyAvailability);
-console.log(`DevHive runner helper listening at ${socket}`);
+if (await prepareSocket(socket)) {
+  const server = createServer(handleRequest);
+  server.listen(socket);
+  await once(server, "listening");
+  const stopWatchingDocker = watchDockerRunnerAvailability(notifyAvailability);
+  console.log(`DevHive runner helper listening at ${socket}`);
+  if (start) beginAction("start");
 
-function close() {
-  stopWatchingDocker();
-  for (const stream of availabilityStreams) stream.end();
-  server.close();
+  function close() {
+    stopWatchingDocker();
+    for (const stream of availabilityStreams) stream.end();
+    server.close();
+  }
+
+  process.once("SIGINT", close);
+  process.once("SIGTERM", close);
+  if (process.connected) {
+    process.once("disconnect", close);
+    // The parent's IPC channel must not keep a stopped helper alive.
+    process.channel?.unref();
+  }
+} else if (start) {
+  const result = await contactRunner(socket, "start");
+  if (result.code !== 202) throw new Error("The existing runner helper could not accept the start request.");
+  console.log("Start requested through the running DevHive helper.");
+} else {
+  console.log("The DevHive runner helper is already listening.");
 }
-
-process.once("SIGINT", close);
-process.once("SIGTERM", close);

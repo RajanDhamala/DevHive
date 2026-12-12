@@ -16,6 +16,17 @@ model User {
   sessions             OwnerSession[]
   projects             Project[]
   instructionTemplates InstructionTemplate[]
+  providerConnections  ProviderConnection[]
+}
+
+model ProviderConnection {
+  ownerId      String   @db.Uuid
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  provider     String
+  encryptedKey String
+  verifiedAt   DateTime
+
+  @@id([ownerId, provider])
 }
 
 model InstructionTemplate {
@@ -87,9 +98,44 @@ model Project {
   createdAt           DateTime               @default(now())
   updatedAt           DateTime               @updatedAt
   tasks               Task[]
+  planners            PlannerAgent[]
+  roadmapDraft        RoadmapDraft?
+  roadmapGeneration   RoadmapGeneration?
 
   @@index([ownerId, createdAt])
   @@index([checkoutStatus, checkoutAt])
+}
+
+model PlannerAgent {
+  id         String    @id @default(uuid()) @db.Uuid
+  projectId  String    @db.Uuid
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name       String
+  client     String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([projectId])
+}
+
+model RoadmapGeneration {
+  id         String   @id @default(uuid()) @db.Uuid
+  projectId  String   @unique @db.Uuid
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client     String
+  startedAt  DateTime @default(now())
+  error      String?
+}
+
+model RoadmapDraft {
+  id         String   @id @default(uuid()) @db.Uuid
+  projectId  String   @unique @db.Uuid
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentName  String
+  markdown   String   @db.Text
+  revision   Int
+  createdAt  DateTime @default(now())
 }
 
 enum TaskStatus {

@@ -88,8 +88,8 @@ export function createProjectCheckoutWorker(db: PrismaClient, githubId: string, 
   }
 
   return {
-    start() {
-      stopWatching ??= watchRunnerAvailability(socketPath, wake);
+    start(onHelperUnavailable?: () => void) {
+      stopWatching ??= watchRunnerAvailability(socketPath, wake, onHelperUnavailable);
     },
     wake,
     stop() {

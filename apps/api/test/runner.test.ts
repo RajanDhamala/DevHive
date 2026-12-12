@@ -10,10 +10,34 @@ import { createApp } from "../src/app.js";
 import { readAuthConfig } from "../src/auth/config.js";
 import { ownerSessionCookie, signSession } from "../src/auth/session.js";
 import { PrismaClient } from "../src/generated/prisma/client.js";
+import { watchRunnerAvailability } from "../src/runner/client.js";
 
 const databaseUrl = process.env.AUTH_TEST_DATABASE_URL;
 const close = (server: Server) => new Promise<void>((resolve, reject) => {
   server.close((error) => error ? reject(error) : resolve());
+});
+
+test("the runner watcher requests a missing helper and reconnects when it starts", { timeout: 5_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "devhive-helper-test-"));
+  const socket = join(directory, "control.sock");
+  const helper = createServer((_req, res) => {
+    res.writeHead(200);
+    res.flushHeaders();
+  });
+  let starts = 0;
+  const connected = new Promise<void>((resolve) => {
+    const stop = watchRunnerAvailability(socket, resolve, () => {
+      starts++;
+      helper.listen(socket);
+    });
+    t.after(async () => {
+      stop();
+      if (helper.listening) await close(helper);
+      await rm(directory, { recursive: true, force: true });
+    });
+  });
+  await connected;
+  assert.equal(starts, 1);
 });
 
 test("the runner API forwards only fixed operations from the authenticated owner", {

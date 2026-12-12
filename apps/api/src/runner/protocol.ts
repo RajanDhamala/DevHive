@@ -21,6 +21,23 @@ export const runnerCheckout = z.strictObject({
 });
 export type RunnerCheckout = z.infer<typeof runnerCheckout>;
 
+export const plannerClient = z.enum(["codex", "claude-code"]);
+export const runnerPlan = z.strictObject({
+  id: z.uuid(),
+  repositoryUrl: cloneUrl,
+  client: plannerClient,
+  name: z.string().max(256),
+  brief: z.string().max(10000).nullable(),
+  roadmap: z.string().max(16000).nullable(),
+  reference: z.boolean(),
+});
+export type RunnerPlan = z.infer<typeof runnerPlan>;
+export const plannerReply = z.union([
+  z.strictObject({ markdown: z.string() }),
+  z.strictObject({ failure: z.enum(["busy", "snapshot", "login", "missing", "timeout", "failed", "unavailable"]) }),
+]);
+export type PlannerReply = z.infer<typeof plannerReply>;
+
 export function runnerSocketPath() {
   return process.env.DEVHIVE_RUNNER_SOCKET || join(
     tmpdir(),
