@@ -22,7 +22,12 @@ export type Project = {
   updatedAt: string;
 };
 
+export type LocalPlanner = "codex" | "claude-code";
+
 export type ProjectDetail = Project & {
+  hasPlanner: boolean;
+  roadmapGeneration: { client: LocalPlanner; startedAt: string; error: string | null } | null;
+  roadmapDraft: { id: string; markdown: string; revision: number; createdAt: string; agentName: string } | null;
   roadmapMarkdown: string | null;
   roadmapRevision: number;
   roadmapUpdatedAt: string | null;
@@ -77,8 +82,11 @@ export function useProject(ownerId: string, id: string) {
     },
     staleTime: 30_000,
     refetchInterval: (query) => {
+      const generation = query.state.data?.roadmapGeneration;
+      if (generation && !generation.error) return 2_000;
       const status = query.state.data?.checkoutStatus;
-      return status === "QUEUED" || status === "CLONING" ? 2_000 : false;
+      if (status === "QUEUED" || status === "CLONING") return 2_000;
+      return query.state.data?.hasPlanner ? 10_000 : false;
     },
     retry: retryProjectRead,
   });
@@ -104,6 +112,18 @@ export async function saveProjectRoadmap(id: string, markdown: string, revision:
     body: JSON.stringify({ markdown, revision }),
   });
   return project;
+}
+
+export function reviewRoadmapDraft(id: string, draftId: string, decision: "accept" | "discard") {
+  return apiRequest<void>(`/api/projects/${encodeURIComponent(id)}/roadmap-draft`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify({ draftId, decision }),
+  });
+}
+
+export function generateRoadmap(id: string, client: LocalPlanner, revision: number) {
+  return apiRequest<{ accepted: true }>(`/api/projects/${encodeURIComponent(id)}/roadmap-generation`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify({ client, revision }),
+  });
 }
 
 export function createProject(project: NewProject) {

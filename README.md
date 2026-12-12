@@ -9,11 +9,12 @@ Self-hosted orchestration for AI agents to plan projects, delegate work, and run
 - Owner sign-in with GitHub and a contribution calendar
 - Projects linked to existing repositories and a manual task board
 - Project pages with Markdown briefs, planner prompts, and editable roadmaps
+- One-click roadmap drafts with your signed-in Codex or Claude Code CLI
+- Project-scoped MCP connections for independent planners
+- Encrypted DeepSeek and OpenRouter API key storage and connection checks
 - Automatic public GitHub checkouts in the runner workspace
 - Built-in and custom Markdown templates for agent instructions
 - A shared Docker workspace with start, stop, and restart controls
-
-**Next milestone** — let a planner submit the roadmap over MCP.
 
 ## Run locally
 
@@ -25,4 +26,6 @@ make db-up
 make db-migrate
 ```
 
-Run `make api` and `make web` in separate terminals, then open [DevHive](http://127.0.0.1:5173). For runner controls, also run `make runner-helper`.
+Run `make api` and `make web` in separate terminals, then open [DevHive](http://127.0.0.1:5173). On Linux, `make api` keeps the runner controls available. Start the Docker runner from **Overview → Runner → Start** or run `make worker`.
+
+Once a project shows **Checkout ready**, choose Codex or Claude Code and click **Generate roadmap**. Use **Review draft** to accept or discard the proposal. See [planner setup](CONTRIBUTING.md#agents) for CLI requirements and the manual MCP workflow.

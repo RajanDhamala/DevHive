@@ -17,7 +17,7 @@ export const projectPath = (id: string) => `${navigation.projects.path}/${encode
 export const workspaceAreas = {
   projects: { title: "Active Projects", metric: "Projects", message: "Project tracking isn’t set up yet." },
   tasks: { title: "Pending Tasks", metric: "Pending Tasks", message: "Task tracking isn’t set up yet." },
-  agents: { title: "Active Agents", metric: "Active Agents", message: "Agent management isn’t set up yet." },
+  agents: { title: "MCP planners", metric: "Agents", message: "No agents registered yet." },
   approvals: { title: "Pending Approvals", metric: "Pending Approvals", message: "The approval queue isn’t set up yet." },
 } as const;
 

@@ -1,8 +1,9 @@
 import { Activity, ArrowRight, Folder } from "lucide-react";
 import { Link } from "react-router";
+import { useAgents } from "../agents/api";
 import { ContributionsPanel } from "../dashboard/Contributions";
 import { useDashboard } from "../dashboard/DashboardLayout";
-import { navigation, workspaceAreas, workspaceRoutes } from "../dashboard/navigation";
+import { navigation, workspaceAreas, workspaceRoutes, type WorkspaceArea } from "../dashboard/navigation";
 import { emptyIcon, pageTitle, panel, panelHeading, panelIcon, panelLink, panelTitle, panelTitleGroup, summaryEmpty, summaryGrid } from "../dashboard/styles";
 import { WorkspacePanel } from "../dashboard/WorkspacePanel";
 import { cn } from "../lib/utils";
@@ -60,6 +61,11 @@ function ActiveProjects({ projects }: { projects: Project[] | undefined }) {
 export function OverviewPage() {
   const { owner, range, setRange } = useDashboard();
   const projects = useProjects(owner.id);
+  const agents = useAgents(owner.id);
+  const metrics: Partial<Record<WorkspaceArea, { count?: number; pending: boolean; label: string }>> = {
+    projects: { count: projects.data?.length, pending: projects.isPending, label: "All statuses" },
+    agents: { count: agents.data?.agents.length, pending: agents.isPending, label: "Registered planners" },
+  };
 
   return (
     <>
@@ -70,7 +76,7 @@ export function OverviewPage() {
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 min-[900px]:grid-cols-4" aria-label="Workspace metrics">
         {workspaceRoutes.map((area) => {
           const { icon: Icon, path } = navigation[area];
-          const count = area === "projects" ? projects.data?.length : undefined;
+          const metric = metrics[area];
           return (
             <Link className={cn(panel, "flex min-h-27 items-start gap-2.5 p-3 hover:border-ring sm:min-h-32 sm:gap-[clamp(10px,1.1vw,20px)] sm:p-[clamp(12px,1.4vw,22px)]")} to={path} key={area}>
               <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground xl:size-12">
@@ -78,8 +84,8 @@ export function OverviewPage() {
               </span>
               <span className="grid gap-1">
                 <span className="text-[13px] font-semibold sm:text-sm">{workspaceAreas[area].metric}</span>
-                <strong className="text-[29px] leading-none font-bold tracking-tight" aria-hidden={count === undefined}>{count ?? "—"}</strong>
-                <span className="text-xs text-muted-foreground">{count !== undefined ? "All statuses" : area === "projects" && projects.isPending ? "Loading…" : "Unavailable"}</span>
+                <strong className="text-[29px] leading-none font-bold tracking-tight" aria-hidden={metric?.count === undefined}>{metric?.count ?? "—"}</strong>
+                <span className="text-xs text-muted-foreground">{metric?.count !== undefined ? metric.label : metric?.pending ? "Loading…" : "Unavailable"}</span>
               </span>
             </Link>
           );

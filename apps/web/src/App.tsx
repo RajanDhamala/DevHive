@@ -3,7 +3,7 @@ import { lazy } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { getOwner, sessionKey } from "./api";
 import { DashboardLayout } from "./dashboard/DashboardLayout";
-import { navigation, projectDetailRoute, workspaceRoutes } from "./dashboard/navigation";
+import { navigation, projectDetailRoute } from "./dashboard/navigation";
 import { LoginPage, SessionStatusPage } from "./pages/LoginPage";
 
 const OverviewPage = lazy(() => import("./pages/OverviewPage").then(({ OverviewPage }) => ({ default: OverviewPage })));
@@ -11,6 +11,7 @@ const ProjectsPage = lazy(() => import("./pages/ProjectsPage").then(({ ProjectsP
 const ProjectDetailPage = lazy(() => import("./pages/ProjectDetailPage").then(({ ProjectDetailPage }) => ({ default: ProjectDetailPage })));
 const TemplatesPage = lazy(() => import("./pages/TemplatesPage").then(({ TemplatesPage }) => ({ default: TemplatesPage })));
 const TasksPage = lazy(() => import("./pages/TasksPage").then(({ TasksPage }) => ({ default: TasksPage })));
+const AgentsPage = lazy(() => import("./pages/AgentsPage").then(({ AgentsPage }) => ({ default: AgentsPage })));
 const WorkspacePage = lazy(() => import("./pages/WorkspacePage").then(({ WorkspacePage }) => ({ default: WorkspacePage })));
 const GitHubPage = lazy(() => import("./pages/GitHubPage").then(({ GitHubPage }) => ({ default: GitHubPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then(({ SettingsPage }) => ({ default: SettingsPage })));
@@ -43,9 +44,8 @@ export default function App() {
         <Route path={projectDetailRoute} element={<ProjectDetailPage />} />
         <Route path={navigation.templates.path} element={<TemplatesPage />} />
         <Route path={navigation.tasks.path} element={<TasksPage />} />
-        {workspaceRoutes.filter((area) => area !== "projects" && area !== "tasks").map((area) => (
-          <Route key={area} path={navigation[area].path} element={<WorkspacePage area={area} />} />
-        ))}
+        <Route path={navigation.agents.path} element={<AgentsPage key={owner?.id} />} />
+        <Route path={navigation.approvals.path} element={<WorkspacePage area="approvals" />} />
         <Route path={navigation.github.path} element={<GitHubPage />} />
         <Route path={navigation.settings.path} element={<SettingsPage />} />
         <Route path="*" element={<Navigate to={navigation.overview.path} replace />} />

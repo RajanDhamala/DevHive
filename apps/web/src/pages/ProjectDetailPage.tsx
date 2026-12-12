@@ -1,34 +1,23 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUpRight, Clipboard, FileText, Folder, GitBranch, Settings2 } from "lucide-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { ArrowLeft, ArrowUpRight, Bot, Check, Clipboard, Eye, FileText, Folder, GitBranch, Settings2 } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api";
 import { useDashboard } from "../dashboard/DashboardLayout";
 import { navigation } from "../dashboard/navigation";
 import { emptyIcon, pageTitle, panel, panelLink, panelTitle, subtleButton } from "../dashboard/styles";
 import { cn } from "../lib/utils";
+import { ProjectDocumentDialog, ProjectDocumentPreview } from "../projects/ProjectDocumentDialog";
 import { ProjectRoadmap } from "../projects/ProjectRoadmap";
 import { ProjectWorkspace } from "../projects/ProjectWorkspace";
 import { isTransientProjectError, projectListKey, projectStatuses, useProject, type Project, type ProjectDetail } from "../projects/api";
 
-const MarkdownPreview = lazy(() => import("../templates/MarkdownPreview"));
 const ProjectBriefDialog = lazy(() => import("../projects/ProjectBriefDialog"));
 const RepositorySettingsDialog = lazy(() => import("../projects/RepositorySettingsDialog"));
 
-function ProjectMarkdown({ markdown }: { markdown: string }) {
-  return (
-    <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading Markdown…</p>}>
-      <MarkdownPreview markdown={markdown} />
-    </Suspense>
-  );
-}
-
 function PlannerHandoff({ project, ownerId }: { project: ProjectDetail; ownerId: string }) {
-  const source = useRef<HTMLDetailsElement>(null);
-  const [message, setMessage] = useState("");
-  const [showSource, setShowSource] = useState(false);
-  const [promptOpen, setPromptOpen] = useState(false);
-  const [briefOpen, setBriefOpen] = useState(false);
+  const [dialog, setDialog] = useState<"prompt" | "source" | "brief">();
+  const [copied, setCopied] = useState(false);
   const prompt = project.repositoryUrl ? [
     "# Review the repository and draft a roadmap",
     `\n## Repository to review\n${project.repositoryUrl}`,
@@ -45,17 +34,18 @@ function PlannerHandoff({ project, ownerId }: { project: ProjectDetail; ownerId:
     "- Ordered milestones with goals, dependencies, and acceptance checks.",
     "- The first small task a worker can finish, with file paths and a verification command.",
     "- Open questions or decisions that need the owner’s input.",
+    "\n## Delivery",
+    `If DevHive MCP is connected, call get_project and verify the returned project ID is ${project.id} before submitting. Use submit_roadmap with markdown (up to 16,000 characters) and the roadmapRevision as revision. If MCP is unavailable, return Markdown here. Do not commit or push.`,
   ].join("\n") : null;
 
   async function copyPrompt() {
     if (!prompt) return;
     try {
       await navigator.clipboard.writeText(prompt);
-      setMessage("Planner prompt copied.");
+      setCopied(true);
     } catch {
-      setShowSource(true);
-      if (source.current) source.current.open = true;
-      setMessage("Select and copy the planner prompt below.");
+      setCopied(false);
+      setDialog("source");
     }
   }
 
@@ -63,31 +53,53 @@ function PlannerHandoff({ project, ownerId }: { project: ProjectDetail; ownerId:
     <aside className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
       <ProjectWorkspace project={project} ownerId={ownerId} />
       <section aria-labelledby="planner-title" className={cn(panel, "grid gap-3 p-4 sm:p-5")}>
-        <h2 id="planner-title" className={panelTitle}>Planner handoff</h2>
+        <h2 id="planner-title" className={panelTitle}>Manual planner handoff</h2>
         {prompt ? (
           <>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Open Codex or Claude Code in a checkout it can read and paste the prompt. Save the Markdown it returns in Roadmap.
+              To plan in your own session, paste this prompt into Codex or Claude Code. Connect MCP to send a draft back for review.
             </p>
-            <button type="button" className={subtleButton} onClick={() => void copyPrompt()}><Clipboard size={16} aria-hidden="true" /> Copy planner prompt</button>
-            {message && <p role="status" className="text-xs text-muted-foreground">{message}</p>}
-            <details ref={source} className="min-w-0 text-sm" onToggle={(event) => setPromptOpen(event.currentTarget.open)}>
-              <summary className="cursor-pointer font-medium text-muted-foreground">Preview prompt</summary>
-              {promptOpen && <div className="mt-2 max-h-96 overflow-auto rounded-lg border border-border bg-background p-3">
-                {showSource ? (
-                  <textarea aria-label="Planner prompt" value={prompt} readOnly rows={10} className="w-full resize-y bg-background font-mono text-xs leading-relaxed focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring" />
-                ) : <ProjectMarkdown markdown={prompt} />}
-              </div>}
-            </details>
+            <div className="grid gap-2">
+              <button type="button" className={cn(subtleButton, "w-full")} onClick={() => void copyPrompt()}>
+                <Clipboard size={16} aria-hidden="true" /> Copy planner prompt
+              </button>
+              <button type="button" className={cn(subtleButton, "w-full")} aria-haspopup="dialog" onClick={() => {
+                setCopied(false);
+                setDialog("prompt");
+              }}>
+                <Eye size={16} aria-hidden="true" /> Preview prompt
+              </button>
+              <Link className={cn(panelLink, "mt-1 gap-1.5")} to={project.hasPlanner ? navigation.agents.path : `${navigation.agents.path}?projectId=${project.id}`}>
+                <Bot size={16} aria-hidden="true" /> {project.hasPlanner ? "Manage MCP planners" : "Connect MCP planner"}
+              </Link>
+            </div>
+            {copied && !dialog && <p role="status" className="text-xs text-muted-foreground">Planner prompt copied.</p>}
           </>
         ) : <p className="text-sm text-muted-foreground">A repository URL is required to prepare a review prompt.</p>}
       </section>
-      <button type="button" className={cn(subtleButton, "w-full px-4")} aria-haspopup="dialog" onClick={() => setBriefOpen(true)}>
+      <button type="button" className={cn(subtleButton, "w-full px-4")} aria-haspopup="dialog" onClick={() => setDialog("brief")}>
         <FileText size={16} aria-hidden="true" /> Open project brief
       </button>
-      {briefOpen && (
+      {prompt && (dialog === "prompt" || dialog === "source") && (
+        <ProjectDocumentDialog title="Planner prompt" onClose={() => setDialog(undefined)}
+          actions={dialog === "prompt" && (
+            <button type="button" className={subtleButton} onClick={() => void copyPrompt()}>
+              {copied ? <Check size={16} aria-hidden="true" /> : <Clipboard size={16} aria-hidden="true" />}
+              <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+            </button>
+          )}>
+          {dialog === "source" ? (
+            <label className="flex min-h-0 flex-1 flex-col gap-3 p-5 text-sm sm:px-7">
+              Select and copy the planner prompt below.
+              <textarea aria-label="Planner prompt" value={prompt} readOnly onFocus={(event) => event.currentTarget.select()}
+                className="min-h-0 w-full flex-1 resize-none rounded-lg border border-border bg-background p-3 font-mono text-sm leading-relaxed focus-visible:outline-2 focus-visible:outline-ring" />
+            </label>
+          ) : <ProjectDocumentPreview label="Prompt content" markdown={prompt} />}
+        </ProjectDocumentDialog>
+      )}
+      {dialog === "brief" && (
         <Suspense fallback={null}>
-          <ProjectBriefDialog project={project} ownerId={ownerId} onClose={() => setBriefOpen(false)} />
+          <ProjectBriefDialog project={project} ownerId={ownerId} onClose={() => setDialog(undefined)} />
         </Suspense>
       )}
     </aside>
