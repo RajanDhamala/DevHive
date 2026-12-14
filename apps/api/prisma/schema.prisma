@@ -101,6 +101,7 @@ model Project {
   planners            PlannerAgent[]
   roadmapDraft        RoadmapDraft?
   roadmapGeneration   RoadmapGeneration?
+  executionPlans      ExecutionPlan[]
 
   @@index([ownerId, createdAt])
   @@index([checkoutStatus, checkoutAt])
@@ -124,8 +125,24 @@ model RoadmapGeneration {
   projectId  String   @unique @db.Uuid
   project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   client     String
+  execution  Boolean  @default(false)
   startedAt  DateTime @default(now())
   error      String?
+}
+
+model ExecutionPlan {
+  id              String    @id @default(uuid()) @db.Uuid
+  projectId       String    @db.Uuid
+  project         Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  roadmapRevision Int
+  version         Int       @default(1)
+  client          String
+  steps           Json
+  approvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  tasks           Task[]
+
+  @@unique([projectId, roadmapRevision])
 }
 
 model RoadmapDraft {
@@ -153,15 +170,24 @@ enum TaskPriority {
 }
 
 model Task {
-  id          String       @id @default(uuid()) @db.Uuid
-  projectId   String       @db.Uuid
-  project     Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  title       String
-  description String?
-  status      TaskStatus   @default(PENDING)
-  priority    TaskPriority @default(MEDIUM)
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id             String         @id @default(uuid()) @db.Uuid
+  projectId      String         @db.Uuid
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  title          String
+  description    String?
+  status         TaskStatus     @default(PENDING)
+  priority       TaskPriority   @default(MEDIUM)
+  planId         String?        @db.Uuid
+  plan           ExecutionPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
+  step           Int?
+  milestone      String?
+  acceptance     String?
+  proposedCommit String?
+  prerequisites  Task[]         @relation("TaskPrerequisites")
+  dependents     Task[]         @relation("TaskPrerequisites")
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   @@index([projectId, createdAt])
+  @@unique([planId, step])
 }

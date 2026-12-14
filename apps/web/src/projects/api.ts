@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../api";
+import type { TaskPriority } from "../tasks/api";
 
 export const projectStatuses = {
   PENDING: { label: "Pending", color: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200" },
@@ -24,9 +25,29 @@ export type Project = {
 
 export type LocalPlanner = "codex" | "claude-code";
 
+export type PlanStep = {
+  milestone: string;
+  title: string;
+  description: string;
+  priority: TaskPriority;
+  acceptance: string;
+  proposedCommit: string;
+  dependsOn: number[];
+};
+
+export type ExecutionPlan = {
+  id: string;
+  version: number;
+  roadmapRevision: number;
+  steps: PlanStep[];
+  approvedAt: string | null;
+  client: LocalPlanner;
+};
+
 export type ProjectDetail = Project & {
   hasPlanner: boolean;
-  roadmapGeneration: { client: LocalPlanner; startedAt: string; error: string | null } | null;
+  roadmapGeneration: { client: LocalPlanner; startedAt: string; error: string | null; execution: boolean } | null;
+  executionPlan: ExecutionPlan | null;
   roadmapDraft: { id: string; markdown: string; revision: number; createdAt: string; agentName: string } | null;
   roadmapMarkdown: string | null;
   roadmapRevision: number;
@@ -123,6 +144,19 @@ export function reviewRoadmapDraft(id: string, draftId: string, decision: "accep
 export function generateRoadmap(id: string, client: LocalPlanner, revision: number) {
   return apiRequest<{ accepted: true }>(`/api/projects/${encodeURIComponent(id)}/roadmap-generation`, {
     method: "POST", headers: jsonHeaders, body: JSON.stringify({ client, revision }),
+  });
+}
+
+export function generateExecutionPlan(id: string, client: LocalPlanner, revision: number) {
+  return apiRequest<{ accepted: true }>(`/api/projects/${encodeURIComponent(id)}/execution-plan-generation`, {
+    method: "POST", headers: jsonHeaders, body: JSON.stringify({ client, revision }),
+  });
+}
+
+export function reviewExecutionPlan(id: string, plan: ExecutionPlan, decision: "discard" | "save" | "approve", steps: PlanStep[]) {
+  return apiRequest<void>(`/api/projects/${encodeURIComponent(id)}/execution-plan`, {
+    method: "POST", headers: jsonHeaders,
+    body: JSON.stringify({ planId: plan.id, version: plan.version, decision, steps: decision === "discard" ? undefined : steps }),
   });
 }
 

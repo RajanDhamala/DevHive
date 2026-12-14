@@ -14,7 +14,8 @@ const primaryButton = "inline-flex min-h-9 items-center gap-2 rounded-lg bg-prim
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function RoadmapGenerator({ project, ownerId }: { project: ProjectDetail; ownerId: string }) {
-  const run = project.roadmapGeneration;
+  const run = project.roadmapGeneration?.execution ? null : project.roadmapGeneration;
+  const planning = project.roadmapGeneration?.execution && !project.roadmapGeneration.error;
   const [client, setClient] = useState<LocalPlanner>(run?.client ?? "codex");
   const queryClient = useQueryClient();
   const generate = useMutation({
@@ -44,13 +45,13 @@ function RoadmapGenerator({ project, ownerId }: { project: ProjectDetail; ownerI
         <label className="relative">
           <span className="sr-only">Roadmap planner</span>
           <select value={active ?? client} onChange={(event) => { setClient(event.target.value as LocalPlanner); generate.reset(); }}
-            disabled={!!active || !ready} className={cn(subtleButton, "cursor-pointer appearance-none pr-8")}>
+            disabled={!!active || !ready || planning} className={cn(subtleButton, "cursor-pointer appearance-none pr-8")}>
             <option value="codex">Codex</option>
             <option value="claude-code">Claude Code</option>
           </select>
           <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground" />
         </label>
-        <button type="button" className={primaryButton} disabled={!!active || !ready} onClick={() => generate.mutate()}>
+        <button type="button" className={primaryButton} disabled={!!active || !ready || planning} onClick={() => generate.mutate()}>
           {active ? <><LoaderCircle className="animate-spin" size={16} aria-hidden="true" /> Generating…</>
             : <><Sparkles size={16} aria-hidden="true" /> Generate roadmap</>}
         </button>

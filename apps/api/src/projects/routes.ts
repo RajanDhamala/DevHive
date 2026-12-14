@@ -5,6 +5,7 @@ import { requireOwner } from "../auth/owner.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { RepositoryError, type GitHubRepositories } from "../github/repositories.js";
 import { generationInput, startGeneration } from "./generation.js";
+import { planReview, reviewPlan } from "./execution-plan.js";
 import { changeProjectRepository, createProjectAndRepository, destinationRepositoryInput, projectWithNewRepository, readProjectRepository, repositoryDeletion, repositoryRename, setProjectDestination, withRepositoryManagement } from "./repository-management.js";
 import { githubCloneUrl } from "./repository.js";
 import {
@@ -149,16 +150,35 @@ export function createProjectsRouter(db: PrismaClient, config: AuthConfig, wakeP
     res.json({ project: withRepositoryManagement(result.project, github) });
   });
 
-  router.post("/:id/roadmap-generation", async (req, res) => {
+  const generate = (kind: "roadmap" | "execution") => async (req: Request, res: Response) => {
     const id = z.uuid().safeParse(req.params.id);
     const input = generationInput.safeParse(req.body);
     if (!id.success || !input.success) {
       res.status(400).json({ error: "Choose Codex or Claude Code and the current roadmap revision." });
       return;
     }
-    const result = await startGeneration(db, res.locals.ownerId, id.data, input.data);
+    const result = await startGeneration(db, res.locals.ownerId, id.data, input.data, kind);
     if (result.status === 202) res.status(202).json({ accepted: true });
     else res.status(result.status).json({ error: result.error });
+  };
+  router.post("/:id/roadmap-generation", generate("roadmap"));
+  router.post("/:id/execution-plan-generation", generate("execution"));
+
+  router.post("/:id/execution-plan", async (req, res) => {
+    const id = z.uuid().safeParse(req.params.id);
+    const input = planReview.safeParse(req.body);
+    if (!id.success || !input.success) {
+      const issue = input.error?.issues[0];
+      const index = issue?.path[1];
+      const prefix = typeof index === "number" ? `Task ${index + 1} (${String(issue?.path[2] ?? "details")}) — ` : "";
+      res.status(400).json({ error: prefix + (issue?.message ?? "Invalid project or plan.") });
+      return;
+    }
+    const result = await reviewPlan(db, res.locals.ownerId, id.data, input.data);
+    if (result === "missing") res.status(404).json({ error: "Project not found." });
+    else if (result === "conflict") res.status(409).json({ error: "This plan was changed or reviewed. Reopen it to see the latest version." });
+    else if (result === "stale") res.status(409).json({ error: "The roadmap changed. Discard this plan and generate a new one." });
+    else res.sendStatus(204);
   });
 
   router.post("/:id/roadmap-draft", async (req, res) => {

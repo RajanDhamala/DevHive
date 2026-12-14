@@ -22,7 +22,7 @@ export const runnerCheckout = z.strictObject({
 export type RunnerCheckout = z.infer<typeof runnerCheckout>;
 
 export const plannerClient = z.enum(["codex", "claude-code"]);
-export const runnerPlan = z.strictObject({
+const roadmapRequest = z.strictObject({
   id: z.uuid(),
   repositoryUrl: cloneUrl,
   client: plannerClient,
@@ -31,9 +31,16 @@ export const runnerPlan = z.strictObject({
   roadmap: z.string().max(16000).nullable(),
   reference: z.boolean(),
 });
-export type RunnerPlan = z.infer<typeof runnerPlan>;
+export type RunnerPlan = z.infer<typeof roadmapRequest>;
+const executionRequest = roadmapRequest.omit({ repositoryUrl: true, reference: true }).extend({
+  kind: z.literal("execution"),
+  roadmap: z.string().min(1).max(16000),
+});
+export const runnerPlan = z.union([roadmapRequest, executionRequest]);
+export type PlannerRequest = z.infer<typeof runnerPlan>;
 export const plannerReply = z.union([
   z.strictObject({ markdown: z.string() }),
+  z.strictObject({ execution: z.string() }),
   z.strictObject({ failure: z.enum(["busy", "snapshot", "login", "missing", "timeout", "failed", "unavailable"]) }),
 ]);
 export type PlannerReply = z.infer<typeof plannerReply>;

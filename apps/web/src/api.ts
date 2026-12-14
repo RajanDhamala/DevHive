@@ -1,3 +1,10 @@
+import { QueryClient } from "@tanstack/react-query";
+
+export const queryClient = new QueryClient();
+export const sessionKey = ["owner-session"] as const;
+export const contributionKey = ["github", "contributions"] as const;
+const sessionPath = "/api/auth/me";
+
 export type Owner = {
   id: string;
   githubId: string;
@@ -27,14 +34,24 @@ export type Contributions =
     };
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
+}
+
+async function clearSession() {
+  // A pending session refresh must not restore the owner after sign-out or expiry.
+  await queryClient.cancelQueries({ queryKey: sessionKey });
+  queryClient.setQueryData(sessionKey, null);
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(path, options);
   if (!response.ok) {
+    if (response.status === 401 && path !== sessionPath) await clearSession();
     const body = await response.json().catch(() => null);
     const fallback = [502, 503, 504].includes(response.status)
       ? "The DevHive API is unavailable. Check that it’s running, then try again."
@@ -44,12 +61,11 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
-export const sessionKey = ["owner-session"] as const;
-export const contributionKey = ["github", "contributions"] as const;
-
 export async function getOwner(signal: AbortSignal) {
   try {
-    const { user } = await apiRequest<{ user: Owner }>("/api/auth/me", { signal });
+    const { user } = await apiRequest<{ user: Owner }>(sessionPath, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    });
     return user;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return null;
@@ -57,8 +73,9 @@ export async function getOwner(signal: AbortSignal) {
   }
 }
 
-export function signOut() {
-  return apiRequest<void>("/api/auth/logout", { method: "POST" });
+export async function signOut() {
+  await apiRequest<void>("/api/auth/logout", { method: "POST" });
+  await clearSession();
 }
 
 export function getContributions(range: ContributionRange, timeZone: string, signal: AbortSignal) {

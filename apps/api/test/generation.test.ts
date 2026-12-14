@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { pack } from "tar-stream";
@@ -13,6 +13,7 @@ import { createApp } from "../src/app.js";
 import { readAuthConfig } from "../src/auth/config.js";
 import { ownerSessionCookie, signSession } from "../src/auth/session.js";
 import { PrismaClient } from "../src/generated/prisma/client.js";
+import { parseGeneratedPlan } from "../src/projects/execution-plan.js";
 import { planWithHarness } from "../src/runner/planner.js";
 import { readSnapshot } from "../src/runner/snapshot.js";
 
@@ -74,26 +75,33 @@ test("both harnesses require subscription login, receive data on stdin and run w
       } else {
         assert.ok(!args.join(" ").includes("untrusted"));
         const input = require("node:fs").readFileSync(0, "utf8");
-        assert.ok(input.includes("untrusted $(text)") && input.includes("Demo project"));
+        assert.ok(input.includes("untrusted $(text)"));
+        const execution = input.includes("proposedCommit");
+        assert.ok(execution ? input.includes("Saved roadmap") && !input.includes("Demo project") : input.includes("Demo project"));
+        const text = execution ? "[]" : "# Demo";
         if (args.includes("exec")) {
           assert.ok(args.includes("read-only") && args.includes("shell_tool") && args.includes("--ignore-user-config"));
-          console.log("# Demo");
+          console.log(text);
         } else {
           assert.equal(args[args.indexOf("--tools") + 1], "");
           assert.ok(args.includes("--strict-mcp-config") && args.includes("--print"));
-          console.log(JSON.stringify({subtype:"success",result:"# Demo"}));
+          console.log(JSON.stringify({subtype:"success",result:text}));
         }
       }
     `);
     assert.deepEqual(await planWithHarness({ ...plan, client }, snapshot), { markdown: "# Demo" });
+    assert.deepEqual(await planWithHarness({ id, name: plan.name, client, brief: plan.brief, kind: "execution", roadmap: "Saved roadmap" },
+      () => assert.fail("Execution planning should use the saved roadmap")), { execution: "[]" });
   }
 });
 
 const databaseUrl = process.env.AUTH_TEST_DATABASE_URL;
-test("owner generation reserves a project once, rejects stale jobs and only saves reviewable drafts", {
+const integration = {
   skip: databaseUrl ? false : "Set AUTH_TEST_DATABASE_URL to a migrated test database",
   timeout: 15_000,
-}, async (t) => {
+};
+
+async function setup(t: TestContext) {
   assert.ok(databaseUrl);
   const config = readAuthConfig({
     CLIENT_ID: "plan-test", CLIENT_SECRET: "test-only", DATABASE_URL: databaseUrl,
@@ -129,6 +137,7 @@ test("owner generation reserves a project once, rejects stale jobs and only save
     helper.close();
     api.close();
     await rm(dir, { recursive: true, force: true });
+    await db.task.deleteMany({ where: { project: { ownerId: owners } } });
     await db.project.deleteMany({ where: { ownerId: owners } });
     await db.user.deleteMany({ where: { id: owners } });
     await db.$disconnect();
@@ -151,6 +160,11 @@ test("owner generation reserves a project once, rejects stale jobs and only save
     assert.fail("Timed out waiting for planner");
   }
 
+  return { db, config, foreign, project, base, cookie, calls, input, post, read, until };
+}
+
+test("owner generation reserves a project once, rejects stale jobs and only saves reviewable drafts", integration, async (t) => {
+  const { db, config, foreign, project, calls, input, post, read, until } = await setup(t);
   assert.equal((await post(input, project.id, config.webOrigin, "")).status, 401);
   assert.equal((await post(input, project.id, "https://invalid.test")).status, 403);
   assert.equal((await post(input, foreign.id)).status, 404);
@@ -191,4 +205,93 @@ test("owner generation reserves a project once, rejects stale jobs and only save
   assert.equal(ready.roadmapMarkdown, "Original");
   assert.equal((await post()).status, 409);
   assert.equal(calls.length, 4);
+});
+
+const first = {
+  title: "Add schema", milestone: "Sessions", description: "Create the table",
+  priority: "HIGH", acceptance: "Migration passes", proposedCommit: "feat(db): add sessions", dependsOn: [],
+};
+const steps = [first, { ...first, title: "Add login", proposedCommit: "feat(auth): sign in", dependsOn: [1] }];
+
+test("execution plans reject invalid text, unknown fields and broken dependencies", () => {
+  for (const value of [[], Array(25).fill(first), [{ ...first, title: " " }], [{ ...first, status: "COMPLETED" }],
+    [{ ...first, dependsOn: [1] }], [{ ...first, dependsOn: [2] }, steps[1]], [first, { ...steps[1], dependsOn: [1, 1] }],
+    [{ ...first, proposedCommit: "one\ntwo" }], [{ ...first, acceptance: "\0" }]]) {
+    assert.equal(parseGeneratedPlan(JSON.stringify(value)), undefined);
+  }
+  assert.deepEqual(parseGeneratedPlan("```json\n" + JSON.stringify(steps) + "\n```"), steps);
+});
+
+test("execution plan editing and approval are owner-scoped, revision-bound and atomic", integration, async (t) => {
+  const { db, project, foreign, config, base, cookie, calls, input, read, until } = await setup(t);
+  const headers = { Origin: config.webOrigin, Cookie: cookie, "Content-Type": "application/json" };
+  const send = (path: string, body: object, id = project.id, override = {}) =>
+    fetch(base + id + "/" + path, { method: "POST", headers: { ...headers, ...override }, body: JSON.stringify(body) });
+  const generate = "execution-plan-generation";
+  const review = "execution-plan";
+  const count = () => db.task.count({ where: { projectId: project.id } });
+  assert.equal((await send(generate, input, project.id, { Cookie: "" })).status, 401);
+  assert.equal((await send(generate, input, project.id, { Origin: "https://invalid.test" })).status, 403);
+  assert.equal((await send(generate, input, foreign.id)).status, 404);
+  await db.project.update({ where: { id: project.id }, data: { roadmapMarkdown: null } });
+  assert.equal((await send(generate, input)).status, 409);
+  await db.project.update({ where: { id: project.id }, data: { roadmapMarkdown: "Original" } });
+
+  assert.equal((await send(generate, input)).status, 202);
+  await until(() => calls.length === 1);
+  assert.equal(calls[0].body.kind, "execution");
+  assert.equal(calls[0].body.roadmap, "Original");
+  assert.equal((await read()).roadmapGeneration.execution, true);
+  calls[0].res.end(JSON.stringify({ execution: "broken JSON" }));
+  await until(async () => !!(await read()).roadmapGeneration?.error);
+  assert.equal((await read()).executionPlan, null);
+
+  async function draft(revision: number) {
+    const i = calls.length;
+    assert.equal((await send(generate, { ...input, revision })).status, 202);
+    await until(() => calls.length > i);
+    calls[i].res.end(JSON.stringify({ execution: JSON.stringify(steps) }));
+    await until(async () => !!(await read()).executionPlan);
+    const plan = (await read()).executionPlan;
+    assert.deepEqual(plan.steps, steps);
+    return { planId: plan.id, version: plan.version };
+  }
+
+  const stale = await draft(0);
+  await db.project.update({ where: { id: project.id }, data: { roadmapRevision: 1, roadmapMarkdown: "Revised" } });
+  assert.equal((await send(review, { ...stale, steps, decision: "approve" })).status, 409);
+  assert.equal((await send(review, { ...stale, decision: "discard" })).status, 204);
+  assert.equal(await count(), 0);
+
+  const plan = await draft(1);
+  const edited = [{ ...first, title: "Migrate schema" }, steps[1]];
+  const save = { ...plan, steps: edited, decision: "save" };
+  assert.equal((await send(review, save, foreign.id)).status, 404);
+  assert.equal((await send(review, save, project.id, { Origin: "https://invalid.test" })).status, 403);
+  assert.equal((await send(review, { ...save, steps: [steps[1]] })).status, 400);
+  assert.equal((await send(review, save)).status, 204);
+  assert.equal((await send(review, { ...save, decision: "approve" })).status, 409);
+  assert.deepEqual((await read()).executionPlan.steps, edited);
+  assert.equal(await count(), 0);
+  const approve = () => send(review, { ...save, version: plan.version + 1, decision: "approve" });
+  assert.deepEqual((await Promise.all([approve(), approve()])).map(r => r.status).sort(), [204, 409]);
+  assert.equal((await send(generate, { ...input, revision: 1 })).status, 409);
+  assert.equal(await count(), 2);
+  const list = async () => (await (await fetch(new URL("/api/tasks", base), { headers })).json()).tasks;
+  const [one, two] = await list();
+  assert.equal(one.title, "Migrate schema");
+  assert.equal(one.plan.roadmapRevision, 1);
+  assert.equal(one.status, "PENDING");
+  assert.equal(two.proposedCommit, steps[1].proposedCommit);
+  assert.equal(two.acceptance, steps[1].acceptance);
+  assert.equal(two.prerequisites[0].id, one.id);
+  const change = (id: string, status: string) => fetch(new URL("/api/tasks/" + id + "/status", base), {
+    headers, method: "PATCH", body: JSON.stringify({ status }),
+  });
+  assert.equal((await change(two.id, "COMPLETED")).status, 409);
+  assert.equal((await change(one.id, "COMPLETED")).status, 200);
+  const race = await Promise.all([change(one.id, "PENDING"), change(two.id, "IN_PROGRESS")]);
+  assert.deepEqual(race.map(r => r.status).sort(), [200, 409]);
+  const [a, b] = await list();
+  assert.ok(a.status === "COMPLETED" || b.status === "PENDING");
 });

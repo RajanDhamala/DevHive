@@ -20,6 +20,12 @@ const taskFields = {
   description: true,
   status: true,
   priority: true,
+  plan: { select: { roadmapRevision: true } },
+  step: true,
+  milestone: true,
+  acceptance: true,
+  proposedCommit: true,
+  prerequisites: { select: { id: true, title: true, step: true, status: true }, orderBy: { step: "asc" } },
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -28,7 +34,7 @@ export function listTasks(db: PrismaClient, ownerId: string) {
   return db.task.findMany({
     where: { project: { ownerId } },
     select: taskFields,
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    orderBy: [{ createdAt: "desc" }, { step: "asc" }, { id: "desc" }],
   });
 }
 
@@ -49,10 +55,22 @@ export async function createTask(db: PrismaClient, ownerId: string, input: z.out
 }
 
 export async function updateTaskStatus(db: PrismaClient, ownerId: string, id: string, status: TaskStatus) {
-  const [task] = await db.task.updateManyAndReturn({
-    where: { id, project: { ownerId } },
-    data: { status },
-    select: taskFields,
+  return db.$transaction(async (tx) => {
+    // Serialize starting a dependent with reopening its prerequisite.
+    const [project] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT p.id FROM "Project" p JOIN "Task" t ON p.id = t."projectId"
+      WHERE t.id = ${id}::uuid AND p."ownerId" = ${ownerId}::uuid FOR UPDATE OF p
+    `;
+    if (!project) return null;
+    const where = { id, projectId: project.id };
+    if ((status === "IN_PROGRESS" || status === "COMPLETED") &&
+      await tx.task.count({ where: { ...where, prerequisites: { some: { status: { not: "COMPLETED" } } } } })) {
+      return { error: "Complete the prerequisite tasks first." };
+    }
+    if (status !== "COMPLETED" &&
+      await tx.task.count({ where: { ...where, dependents: { some: { status: { in: ["IN_PROGRESS", "COMPLETED"] } } } } })) {
+      return { error: "Move dependent tasks back to pending or blocked before reopening this task." };
+    }
+    return tx.task.update({ where, data: { status }, select: taskFields });
   });
-  return task ?? null;
 }

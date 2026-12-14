@@ -25,6 +25,12 @@ export type Task = {
   description: string | null;
   status: TaskStatus;
   priority: TaskPriority;
+  plan: { roadmapRevision: number } | null;
+  step: number | null;
+  milestone: string | null;
+  acceptance: string | null;
+  proposedCommit: string | null;
+  prerequisites: { id: string; title: string; step: number; status: TaskStatus }[];
   createdAt: string;
   updatedAt: string;
 };

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Hexagon } from "lucide-react";
 import { useSearchParams } from "react-router";
+import { subtleButton } from "../dashboard/styles";
 
 const loginErrors = new Map([
   ["cancelled", "GitHub sign-in was cancelled."],
@@ -23,7 +24,7 @@ function AuthPanel({ children }: { children: ReactNode }) {
   );
 }
 
-export function LoginPage() {
+export function LoginPage({ onRetry }: { onRetry?: () => void }) {
   const [search] = useSearchParams();
   const error = loginErrors.get(search.get("auth") ?? "");
 
@@ -33,21 +34,20 @@ export function LoginPage() {
         Sign in with GitHub
       </a>
       {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
+      {onRetry && (
+        <div className="mt-4 space-y-3">
+          <p role="alert" className="text-sm text-muted-foreground">Sign-in may be unavailable. Check that the DevHive API is running.</p>
+          <button className={subtleButton} onClick={onRetry}>Retry session check</button>
+        </div>
+      )}
     </AuthPanel>
   );
 }
 
-export function SessionStatusPage({ onRetry }: { onRetry?: () => void }) {
+export function SessionStatusPage() {
   return (
     <AuthPanel>
-      {onRetry ? (
-        <>
-          <p role="alert" className="mt-3 text-sm text-destructive">DevHive could not check your session.</p>
-          <button className="mt-4 rounded-md border border-border px-4 py-2 text-sm hover:bg-muted" onClick={onRetry}>Try again</button>
-        </>
-      ) : (
-        <p role="status" className="mt-3 text-sm text-muted-foreground">Checking your session…</p>
-      )}
+      <p role="status" className="mt-3 text-sm text-muted-foreground">Checking your session…</p>
     </AuthPanel>
   );
 }

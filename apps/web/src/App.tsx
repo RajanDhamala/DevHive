@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { lazy } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { lazy, useEffect } from "react";
+import { matchPath, Navigate, Route, Routes, useLocation } from "react-router";
 import { getOwner, sessionKey } from "./api";
 import { DashboardLayout } from "./dashboard/DashboardLayout";
 import { navigation, projectDetailRoute } from "./dashboard/navigation";
@@ -18,6 +18,7 @@ const SettingsPage = lazy(() => import("./pages/SettingsPage").then(({ SettingsP
 
 export default function App() {
   const location = useLocation();
+  const queryClient = useQueryClient();
   const session = useQuery({
     queryKey: sessionKey,
     queryFn: ({ signal }) => getOwner(signal),
@@ -25,26 +26,37 @@ export default function App() {
     retry: false,
   });
 
-  if (session.isPending) return <SessionStatusPage />;
-  if (session.isError && !session.data) return <SessionStatusPage onRetry={() => void session.refetch()} />;
-
   const owner = session.data;
-  const login = { pathname: "/login", search: location.search };
-  if (owner && location.pathname === "/" && location.hash) {
+  useEffect(() => {
+    if (owner === null) {
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== sessionKey[0] });
+    }
+  }, [owner, queryClient]);
+
+  if (matchPath("/login", location.pathname)) {
+    if (owner) return <Navigate to={navigation.overview.path} replace />;
+    return <LoginPage onRetry={session.isError ? () => void session.refetch() : undefined} />;
+  }
+
+  if (!owner) {
+    if (session.isLoading) return <SessionStatusPage />;
+    return <Navigate to={{ pathname: "/login", search: location.search }} replace />;
+  }
+
+  if (location.pathname === "/" && location.hash) {
     const legacyRoute = Object.entries(navigation).find(([name]) => location.hash === "#" + name);
     if (legacyRoute) return <Navigate to={legacyRoute[1].path} replace />;
   }
 
   return (
     <Routes>
-      <Route path="/login" element={owner ? <Navigate to={navigation.overview.path} replace /> : <LoginPage />} />
-      <Route element={owner ? <DashboardLayout owner={owner} /> : <Navigate to={login} replace />}>
+      <Route element={<DashboardLayout owner={owner} />}>
         <Route index element={<OverviewPage />} />
         <Route path={navigation.projects.path} element={<ProjectsPage />} />
         <Route path={projectDetailRoute} element={<ProjectDetailPage />} />
         <Route path={navigation.templates.path} element={<TemplatesPage />} />
         <Route path={navigation.tasks.path} element={<TasksPage />} />
-        <Route path={navigation.agents.path} element={<AgentsPage key={owner?.id} />} />
+        <Route path={navigation.agents.path} element={<AgentsPage key={owner.id} />} />
         <Route path={navigation.approvals.path} element={<WorkspacePage area="approvals" />} />
         <Route path={navigation.github.path} element={<GitHubPage />} />
         <Route path={navigation.settings.path} element={<SettingsPage />} />

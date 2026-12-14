@@ -72,7 +72,8 @@ const projectDetailFields = {
   roadmapRevision: true,
   roadmapUpdatedAt: true,
   roadmapDraft: { select: { id: true, markdown: true, revision: true, createdAt: true, agentName: true } },
-  roadmapGeneration: { select: { client: true, startedAt: true, error: true } },
+  roadmapGeneration: { select: { client: true, startedAt: true, error: true, execution: true } },
+  executionPlans: { orderBy: { roadmapRevision: "desc" }, take: 1 },
   _count: { select: { planners: true } },
   checkoutStatus: true,
   repositoryPrivate: true,
@@ -85,9 +86,10 @@ export function generationExpired(startedAt: Date) {
 
 function withWorkspacePath(project: Awaited<ReturnType<typeof findProjectDetail>>) {
   if (!project) return null;
-  const { previousCheckoutUrl, _count, roadmapGeneration, ...detail } = project;
+  const { previousCheckoutUrl, _count, roadmapGeneration, executionPlans, ...detail } = project;
   return {
     ...detail,
+    executionPlan: executionPlans[0] ?? null,
     roadmapGeneration: roadmapGeneration && !roadmapGeneration.error && generationExpired(roadmapGeneration.startedAt)
       ? { ...roadmapGeneration, error: "Generation was interrupted. Try again." }
       : roadmapGeneration,

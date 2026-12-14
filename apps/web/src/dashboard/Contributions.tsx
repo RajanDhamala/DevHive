@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, GitBranch, GitCommitHorizontal, Link2, RotateCw } from "lucide-react";
 import { Link } from "react-router";
 import {
-  ApiError, contributionKey, getContributions, sessionKey,
+  ApiError, contributionKey, getContributions,
   type ContributionCalendar, type ContributionDay, type ContributionRange,
 } from "../api";
 import { cn } from "../lib/utils";
@@ -182,7 +182,6 @@ export function ContributionsPanel({
   range: ContributionRange;
   onRangeChange: (range: ContributionRange) => void;
 }) {
-  const queryClient = useQueryClient();
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const query = useQuery({
     queryKey: [...contributionKey, githubId, range, timeZone],
@@ -192,11 +191,6 @@ export function ContributionsPanel({
     gcTime: 15 * 60 * 1000,
     retry: (attempt, error) => attempt < 1 && (!(error instanceof ApiError) || error.status >= 500),
   });
-  const unauthorized = query.error instanceof ApiError && query.error.status === 401;
-  useEffect(() => {
-    if (unauthorized) void queryClient.invalidateQueries({ queryKey: sessionKey });
-  }, [queryClient, unauthorized]);
-
   const data = query.data?.status === "ready" ? query.data : null;
 
   return (

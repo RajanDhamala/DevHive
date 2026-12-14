@@ -9,6 +9,7 @@ import { emptyIcon, pageTitle, panel, panelLink, panelTitle, subtleButton } from
 import { cn } from "../lib/utils";
 import { ProjectDocumentDialog, ProjectDocumentPreview } from "../projects/ProjectDocumentDialog";
 import { ProjectRoadmap } from "../projects/ProjectRoadmap";
+import { ExecutionPlanPanel } from "../projects/ExecutionPlanPanel";
 import { ProjectWorkspace } from "../projects/ProjectWorkspace";
 import { isTransientProjectError, projectListKey, projectStatuses, useProject, type Project, type ProjectDetail } from "../projects/api";
 
@@ -164,6 +165,7 @@ export function ProjectDetailPage() {
           {!missing && <><p role="alert" className="text-sm text-destructive">{project.error.message}</p><button type="button" className={subtleButton} onClick={() => void project.refetch()}>Try again</button></>}
         </section>
       )}
+      {project.data?.roadmapMarkdown && <ExecutionPlanPanel key={`plan-${project.data.id}`} project={project.data} ownerId={owner.id} />}
       {project.data && (
         <div key={project.data.id} className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,21rem)]">
           <ProjectRoadmap project={project.data} ownerId={owner.id} />

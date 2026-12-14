@@ -9,6 +9,7 @@ import { WorkspacePanel } from "../dashboard/WorkspacePanel";
 import { cn } from "../lib/utils";
 import { useProjects, type Project } from "../projects/api";
 import { RunnerPanel } from "../runner/RunnerPanel";
+import { useTasks } from "../tasks/api";
 
 function RecentActivity() {
   return (
@@ -61,9 +62,11 @@ function ActiveProjects({ projects }: { projects: Project[] | undefined }) {
 export function OverviewPage() {
   const { owner, range, setRange } = useDashboard();
   const projects = useProjects(owner.id);
+  const tasks = useTasks(owner.id);
   const agents = useAgents(owner.id);
   const metrics: Partial<Record<WorkspaceArea, { count?: number; pending: boolean; label: string }>> = {
     projects: { count: projects.data?.length, pending: projects.isPending, label: "All statuses" },
+    tasks: { count: tasks.data?.filter((task) => task.status === "PENDING").length, pending: tasks.isPending, label: "Across projects" },
     agents: { count: agents.data?.agents.length, pending: agents.isPending, label: "Registered planners" },
   };
 

@@ -57,6 +57,10 @@ export function createTasksRouter(db: PrismaClient, config: AuthConfig) {
       res.status(404).json({ error: "Task not found." });
       return;
     }
+    if ("error" in task) {
+      res.status(409).json(task);
+      return;
+    }
     res.json({ task });
   });
 

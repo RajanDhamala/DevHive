@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Folder, ListChecks, Plus } from "lucide-react";
-import { Link } from "react-router";
+import { Folder, GitCommitHorizontal, ListChecks, Plus } from "lucide-react";
+import { Link, useSearchParams } from "react-router";
 import { useDashboard } from "../dashboard/DashboardLayout";
 import { navigation } from "../dashboard/navigation";
 import { emptyIcon, pageTitle, panel, panelLink, panelTitle, subtleButton } from "../dashboard/styles";
@@ -15,9 +15,10 @@ const filterClass = "min-h-9 max-w-full truncate rounded-lg border border-border
 
 function TaskRow({ task, ownerId, projectName }: { task: Task; ownerId: string; projectName: string }) {
   const queryClient = useQueryClient();
+  const waiting = task.prerequisites.some((item) => item.status !== "COMPLETED");
   const statusChange = useMutation({
     mutationFn: (status: TaskStatus) => changeTaskStatus(task.id, status),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: taskListKey(ownerId) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: taskListKey(ownerId) }),
   });
 
   return (
@@ -25,15 +26,32 @@ function TaskRow({ task, ownerId, projectName }: { task: Task; ownerId: string; 
       <div className="flex min-w-0 items-start gap-3">
         <span className={emptyIcon}><ListChecks size={19} aria-hidden="true" /></span>
         <div className="min-w-0">
+          {task.plan && <p className="mb-1 text-xs font-medium wrap-anywhere text-muted-foreground">
+            Roadmap v{task.plan.roadmapRevision} · {task.milestone} · Task {task.step}
+          </p>}
           <h3 className="font-semibold wrap-anywhere">{task.title}</h3>
           <p className="mt-1 flex items-center gap-1.5 text-[13px] text-muted-foreground">
             <Folder size={14} className="shrink-0" aria-hidden="true" />
             <span className="truncate">{projectName}</span>
           </p>
+          {task.prerequisites.length > 0 && (
+            <p className="mt-2 text-[13px] wrap-anywhere text-muted-foreground">
+              {waiting ? "Waiting for " : "Completed prerequisites · "}
+              {task.prerequisites.filter((item) => !waiting || item.status !== "COMPLETED")
+                .map((item) => `#${item.step} ${item.title}`).join(", ")}
+            </p>
+          )}
           {task.description && (
             <details className="mt-2 text-sm">
-              <summary className="cursor-pointer font-medium text-muted-foreground">Description</summary>
+              <summary className="cursor-pointer font-medium text-muted-foreground">{task.plan ? "Task details" : "Description"}</summary>
               <p className="mt-2 leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground">{task.description}</p>
+              {task.acceptance && <p className="mt-2 leading-relaxed wrap-anywhere whitespace-pre-wrap">
+                <strong className="font-medium">Acceptance checks</strong>{" · "}{task.acceptance}
+              </p>}
+              {task.proposedCommit && <p className="mt-2 flex items-start gap-2 text-[13px] wrap-anywhere text-muted-foreground">
+                <GitCommitHorizontal size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>Proposed commit · <code>{task.proposedCommit}</code></span>
+              </p>}
             </details>
           )}
         </div>
@@ -55,7 +73,10 @@ function TaskRow({ task, ownerId, projectName }: { task: Task; ownerId: string; 
           onChange={(event) => statusChange.mutate(event.currentTarget.value as TaskStatus)}
           className={cn("min-h-8 min-w-29 rounded-lg px-2 text-xs font-semibold disabled:opacity-60", taskStatuses[task.status].color)}
         >
-          {Object.entries(taskStatuses).map(([value, status]) => <option key={value} value={value} className="bg-card text-foreground">{status.label}</option>)}
+          {Object.entries(taskStatuses).map(([value, status]) => (
+            <option key={value} value={value} className="bg-card text-foreground"
+              disabled={waiting && (value === "IN_PROGRESS" || value === "COMPLETED")}>{status.label}</option>
+          ))}
         </select>
         {statusChange.isError && <p role="alert" className="basis-full text-xs text-destructive">{statusChange.error.message}</p>}
       </div>
@@ -69,7 +90,14 @@ export function TasksPage() {
   const projects = useProjects(owner.id);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<TaskStatus | "all">("all");
-  const [projectFilter, setProjectFilter] = useState("all");
+  const [params, setParams] = useSearchParams();
+  const projectFilter = params.get("project") || "all";
+  function setProjectFilter(id: string) {
+    const next = new URLSearchParams(params);
+    if (id === "all") next.delete("project");
+    else next.set("project", id);
+    setParams(next, { replace: true });
+  }
 
   const projectList = projects.data ?? [];
   const projectNames = new Map(projectList.map(({ id, name }) => [id, name]));

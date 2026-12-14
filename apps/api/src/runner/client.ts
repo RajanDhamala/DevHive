@@ -1,6 +1,6 @@
 import { request, type IncomingMessage } from "node:http";
 import { watchEventStream } from "./events.js";
-import { plannerReply, runnerError, runnerStatus, type PlannerReply, type RunnerAction, type RunnerCheckout, type RunnerPlan, type RunnerStatus } from "./protocol.js";
+import { plannerReply, runnerError, runnerStatus, type PlannerReply, type PlannerRequest, type RunnerAction, type RunnerCheckout, type RunnerStatus } from "./protocol.js";
 
 type RunnerReply = { code: 200 | 202; body: RunnerStatus } | { code: 409 | 503; body: { error: string } };
 
@@ -31,7 +31,7 @@ function requestRunner(socketPath: string, action: "status" | RunnerAction | "ch
   });
 }
 
-export async function requestPlan(socketPath: string, plan: RunnerPlan): Promise<PlannerReply> {
+export async function requestPlan(socketPath: string, plan: PlannerRequest): Promise<PlannerReply> {
   try {
     const { code, data } = await requestRunner(socketPath, "plan", 285_000, JSON.stringify(plan));
     if (code === 200) return plannerReply.parse(data);

@@ -1,15 +1,11 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { ArrowRight, LogOut, Moon, Sun } from "lucide-react";
 import { Link } from "react-router";
-import { contributionKey, sessionKey, signOut } from "../api";
+import { signOut } from "../api";
 import { useDashboard } from "../dashboard/DashboardLayout";
 import { navigation } from "../dashboard/navigation";
 import { pageTitle, panel, panelLink, panelTitle, subtleButton, summaryGrid } from "../dashboard/styles";
 import { cn } from "../lib/utils";
-import { projectsKey } from "../projects/api";
-import { runnerKey } from "../runner/api";
-import { tasksKey } from "../tasks/api";
-import { templatesKey } from "../templates/api";
 import { useTheme } from "../theme";
 
 const settingsPanel = cn(panel, "flex flex-col items-start gap-3 p-5 text-sm");
@@ -18,19 +14,7 @@ const themeOption = cn(subtleButton, "aria-pressed:border-ring aria-pressed:bg-b
 export function SettingsPage() {
   const { owner, profile } = useDashboard();
   const { theme, setTheme } = useTheme();
-  const queryClient = useQueryClient();
-  const logout = useMutation({
-    mutationFn: signOut,
-    onSuccess: async () => {
-      await queryClient.cancelQueries({ queryKey: sessionKey });
-      queryClient.setQueryData(sessionKey, null);
-      queryClient.removeQueries({ queryKey: contributionKey });
-      queryClient.removeQueries({ queryKey: projectsKey });
-      queryClient.removeQueries({ queryKey: runnerKey });
-      queryClient.removeQueries({ queryKey: tasksKey });
-      queryClient.removeQueries({ queryKey: templatesKey });
-    },
-  });
+  const logout = useMutation({ mutationFn: signOut });
 
   return (
     <>

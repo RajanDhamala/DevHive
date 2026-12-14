@@ -53,6 +53,16 @@ The helper runs [Codex exec](https://developers.openai.com/codex/noninteractive/
 
 The helper reads the existing runner container even when stopped. It checks the checkout origin and reads up to 64,000 characters from selected text files. For large repos, private repos or a full interactive review, use the manual handoff below. One local generation can run at a time. If the API stops mid-run, the request becomes retryable after five minutes.
 
+#### Turn a saved roadmap into tasks
+
+Open the project, select Codex or Claude Code and click **Generate execution plan**. The local planner uses your signed-in CLI, the project name, the brief and the saved roadmap. This step works without a checkout. Generation shares the local planner slot with roadmap drafting.
+
+Use **Review plan** to check the milestones and up to 24 ordered tasks. Each task includes priority, acceptance checks, prerequisites and one suggested commit message. Edit tasks, add new ones or remove tasks with no dependents. **Apply changes** updates the open proposal. **Save draft** persists those edits for later review.
+
+**Approve & create tasks** saves the reviewed plan and creates its pending tasks together. This leaves GitHub untouched and starts no workers. Use **View tasks** to track the project. Complete prerequisites before starting or completing a dependent task.
+
+Only one plan can be approved per roadmap revision. Discard an outdated draft before generating a replacement. A new roadmap revision keeps tasks from earlier revisions, so check for overlap before approving another plan.
+
 #### Connect an independent MCP planner
 
 Use **Agents → New agent** or **Connect MCP planner** on a project page. Choose one project and client per token. Copy the token once and keep it in a secret manager. DevHive stores only its hash. If you lose it, revoke the agent and create a replacement.
